@@ -1,3 +1,4 @@
+import { billScreen, billsScreen, paymentScreen, payScreen } from './bills.js';
 import { today } from './dates.js';
 import { catchUp } from './engine.js';
 import { expenseScreen, extraScreen } from './entry.js';
@@ -10,14 +11,19 @@ import { commit, current, load } from './store.js';
 import { h, toast } from './ui.js';
 
 // `typing` screens aren't redrawn while they're open, so nothing half-typed is lost.
+// A screen draws nothing when what it was about is gone. Then `back` opens instead.
 const SCREENS = {
   home: { draw: homeScreen, tab: 'home' },
   expenses: { draw: expensesScreen, tab: 'home' },
   expense: { draw: expenseScreen, typing: true },
   extra: { draw: extraScreen, typing: true },
+  bills: { draw: billsScreen, tab: 'bills' },
+  bill: { draw: billScreen, typing: true, back: 'bills' },
+  pay: { draw: payScreen, typing: true, back: 'bills' },
+  payment: { draw: paymentScreen, typing: true, back: 'bills' },
   settings: { draw: settingsScreen, tab: 'settings' },
 };
-const TABS = { home: 'Home', settings: 'Settings' };
+const TABS = { home: 'Home', bills: 'Bills', settings: 'Settings' };
 
 const app = document.querySelector('#app');
 let day = today();
@@ -36,10 +42,15 @@ function draw() {
     return;
   }
   const { screen, id } = route();
-  const { draw: make, tab, typing } = SCREENS[screen] ?? SCREENS.home;
+  const { draw: make, tab, typing, back } = SCREENS[screen] ?? SCREENS.home;
   if (typing && open === location.hash) return;
   open = location.hash;
-  app.replaceChildren(make(budget, id), ...(tab ? [tabs(tab)] : []));
+  const drawn = make(budget, id);
+  if (!drawn) {
+    location.replace(`#${back}`);
+    return;
+  }
+  app.replaceChildren(drawn, ...(tab ? [tabs(tab)] : []));
   if (typing && !id) app.querySelector('input').focus();
 }
 

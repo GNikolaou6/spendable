@@ -24,9 +24,15 @@ export const addDays = (date, days) => fromDayNumber(dayNumber(date) + days);
 
 export const daysBetween = (from, to) => dayNumber(to) - dayNumber(from);
 
+const show = (date, options) => new Date(dayNumber(date) * 86400000)
+  .toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC', ...options });
+
 // 'Friday, Jan 8'
-export const longDate = date => new Date(dayNumber(date) * 86400000)
-  .toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
+export const longDate = date => show(date, { weekday: 'long' });
+
+// 'Jan 8', with the year when it's far enough away to be unclear.
+export const shortDate = (date, from) =>
+  show(date, Math.abs(daysBetween(from, date)) > 300 ? { year: 'numeric' } : {});
 
 // `day` is the day of the month to aim for. A bill due on the 31st falls on the
 // last day of shorter months and returns to the 31st afterwards.

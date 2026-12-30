@@ -174,13 +174,17 @@ const billShares = budget => [
 export const setAside = budget =>
   sum(unpaidShares(budget).filter(s => s.date <= last(budget.periods).date), s => s.amount);
 
-// Marks the earliest unpaid date as paid. A skipped bill counts as nothing.
-export function settleBill(budget, billId, { paid, amount, skipped = false }) {
+// Marks the earliest unpaid date as paid. A skipped bill counts as nothing. With `due`,
+// nothing happens unless that is still the date to pay, so a repeated tap can't pay the
+// next one too.
+export function settleBill(budget, billId, { paid, amount, skipped = false, due = null }) {
   const bill = budget.bills.find(b => b.id === billId);
+  if (!bill || (due && bill.next !== due)) return budget;
   const payment = {
     id: `${bill.id}:${bill.next}`, bill: bill.id, name: bill.name,
     amount: skipped ? 0 : amount ?? bill.amount,
     due: bill.next, from: bill.from, paid, skipped,
+    usual: { amount: bill.amount, repeat: bill.repeat, day: bill.day },
   };
   const next = dueAfter(bill, bill.next);
   return {
@@ -191,6 +195,29 @@ export function settleBill(budget, billId, { paid, amount, skipped = false }) {
       : budget.bills.filter(b => b !== bill),
   };
 }
+
+// Only the latest payment of a bill can be taken back, and not after the bill was removed.
+export const canUnsettle = (budget, payment) => {
+  const bill = budget.bills.find(b => b.id === payment.bill);
+  return bill ? bill.from === payment.due : payment.usual.repeat === 'once';
+};
+
+// Makes a paid or skipped bill unpaid again.
+export function unsettleBill(budget, paymentId) {
+  const payment = budget.payments.find(p => p.id === paymentId);
+  if (!payment || !canUnsettle(budget, payment)) return budget;
+  const bill = budget.bills.find(b => b.id === payment.bill)
+    ?? { id: payment.bill, name: payment.name, ...payment.usual };
+  return saveItem(removeItem(budget, 'payments', paymentId), 'bills',
+    { ...bill, next: payment.due, from: payment.from });
+}
+
+// Changes a bill from its next due date on. Payments already made stay as they are.
+export const editBill = (bill, { name, amount, repeat, next }) => ({
+  ...bill, name, amount, repeat, next,
+  // The 31st stays the aim while a shorter month shows the 30th.
+  day: next === bill.next ? bill.day : Number(next.slice(8)),
+});
 
 // What to show for each bill, earliest first.
 export function billList(budget, today) {

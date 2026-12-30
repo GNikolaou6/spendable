@@ -66,6 +66,25 @@ export const dateField = ({ label, hint, value = '', min, max, outside }) => fie
   },
 });
 
+export const textField = ({ label, hint, value = '', placeholder = '', missing }) => field({
+  label, hint,
+  input: h('input', { type: 'text', autocomplete: 'off', maxLength: 40, placeholder, value }),
+  read: text => (text.trim() ? { value: text.trim() } : { problem: missing }),
+});
+
+// `options` is a list of [value, name].
+export const choiceField = ({ label, value, options }) => field({
+  label,
+  input: h('select', {}, options.map(([id, name]) =>
+    h('option', { value: id, selected: id === value }, name))),
+  read: chosen => ({ value: chosen }),
+});
+
+// The top of a screen that opens over another one.
+export const titleBar = (title, cancel) => h('header', {},
+  h('h1', {}, title),
+  h('button', { type: 'button', className: 'plain', onclick: cancel }, 'Cancel'));
+
 // A form that checks every field, moves to the first problem, and runs once.
 export function form({ fields, extra = [], button, submit }) {
   let busy = false;

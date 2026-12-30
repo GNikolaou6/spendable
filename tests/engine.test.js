@@ -229,6 +229,45 @@ test('A late bill stays set aside and shows as late until it is marked', () => {
   same(safe(b, '2027-01-07'), $(455));
 });
 
+test('A repeated tap on Mark paid does not pay the next one too', () => {
+  const b = withBill(budget(), { name: 'Phone', amount: $(45), next: '2027-01-05' });
+  const pay = x => e.settleBill(x, 'Phone', { paid: '2027-01-05', due: '2027-01-05' });
+  same(pay(pay(b)), pay(b));
+  same(e.settleBill(b, 'gone', { paid: '2027-01-05' }) === b, true);
+});
+
+test('Marking a bill as not paid puts everything back', () => {
+  for (const repeat of ['month', 'once']) {
+    const b = withBill(budget(), { name: 'Rent', amount: $(1400), next: '2027-01-31', repeat });
+    for (const how of [{ amount: $(1500) }, { skipped: true }]) {
+      const paid = e.settleBill(b, 'Rent', { paid: '2027-01-02', ...how });
+      same(e.unsettleBill(paid, 'Rent:2027-01-31'), b);
+    }
+  }
+});
+
+test('Only the latest payment can be taken back, and not for a removed bill', () => {
+  let b = withBill(budget(), { name: 'Phone', amount: $(45), next: '2027-01-05' });
+  b = e.settleBill(e.settleBill(b, 'Phone', { paid: '2027-01-05' }), 'Phone', { paid: '2027-01-06' });
+  same(b.payments.map(p => e.canUnsettle(b, p)), [false, true]);
+  same(e.unsettleBill(b, 'Phone:2027-01-05') === b, true);
+  same(e.canUnsettle(e.removeItem(b, 'bills', 'Phone'), b.payments[1]), false);
+});
+
+test('Removing a bill returns what was set aside but keeps past payments', () => {
+  const b = withBill(budget(), { name: 'Phone', amount: $(45), next: '2027-01-05' });
+  same(safe(e.removeItem(b, 'bills', 'Phone'), '2027-01-02'), $(500));
+  const paid = e.settleBill(b, 'Phone', { paid: '2027-01-05' });
+  same(safe(e.removeItem(paid, 'bills', 'Phone'), '2027-01-05'), $(455));
+});
+
+test('Changing a bill keeps the 31st unless the date changes', () => {
+  const bill = { id: 'a', name: 'Rent', amount: 100, repeat: 'month', next: '2027-02-28', day: 31, from: '2027-01-31' };
+  same(e.editBill(bill, { ...bill, amount: 200 }).day, 31);
+  const moved = e.editBill(bill, { ...bill, next: '2027-03-15' });
+  same([moved.day, moved.from], [15, '2027-01-31']);
+});
+
 // ---------- Categories that hold money ----------
 
 test('Held money is used first, and only the rest comes out of safe to spend', () => {
@@ -308,7 +347,8 @@ test('Every cent is accounted for across 300 made-up budgets', () => {
     for (let step = 0; step < 40; step++) {
       day = addDays(day, random(6));
       b = e.catchUp(b, day);
-      const action = random(6);
+      const action = random(7);
+      if (action === 6 && b.payments.length) b = e.unsettleBill(b, b.payments.at(-1).id);
       if (action === 0) b = spend(b, day, random(9000) / 100, random(2) ? 'fun' : 'health');
       if (action === 1) b = hold(b, 'health', random(3) * 40, random(2) === 1);
       if (action === 2 && b.bills.length < 5) {

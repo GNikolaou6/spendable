@@ -5,7 +5,7 @@ import { removeItem, saveItem } from './engine.js';
 import { money, plainMoney } from './money.js';
 import { leave } from './route.js';
 import { commit } from './store.js';
-import { dateField, h, moneyField, toast } from './ui.js';
+import { dateField, h, moneyField, titleBar, toast } from './ui.js';
 
 const put = (list, item) => commit(b => saveItem(b, list, item));
 const drop = (list, item) => commit(b => removeItem(b, list, item.id));
@@ -56,9 +56,7 @@ function layout({ title, fields, middle, list, item, save }) {
     if (!done && action() !== false) done = true;
   };
   return h('main', { className: 'entry' },
-    h('header', {},
-      h('h1', {}, title),
-      h('button', { type: 'button', className: 'plain', onclick: leave }, 'Cancel')),
+    titleBar(title, leave),
     h('form', { noValidate: true, onsubmit: event => { event.preventDefault(); once(save)(); } },
       fields[0].node, middle?.(once), fields[1].node,
       (item || !middle) && h('button', { type: 'submit', className: 'main' }, 'Save')),
