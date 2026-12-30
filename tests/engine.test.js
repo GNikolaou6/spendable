@@ -1,0 +1,284 @@
+import * as e from '../app/js/engine.js';
+import { addDays, addMonths, daysBetween, isDate, today } from '../app/js/dates.js';
+import { same, test } from './check.js';
+
+const $ = dollars => Math.round(dollars * 100);
+
+// Money in hand on Friday, January 1, with $1,800 arriving every second Friday from
+// January 8.
+const budget = (changes = {}) => ({
+  ...e.startBudget({
+    today: '2027-01-01', onHand: $(500), payAmount: $(1800), payday: '2027-01-08',
+    categories: [
+      { id: 'health', name: 'Health', hold: 0, keep: false },
+      { id: 'fun', name: 'Fun', hold: 0, keep: false },
+    ],
+  }),
+  ...changes,
+});
+const withBill = (b, bill) => ({ ...b, bills: [...b.bills, e.newBill(b, { id: bill.name, repeat: 'month', ...bill })] });
+const spend = (b, date, amount, category = 'fun') =>
+  ({ ...b, purchases: [...b.purchases, { id: `p${b.purchases.length}`, date, amount: $(amount), category }] });
+const hold = (b, id, amount, keep = false) =>
+  ({ ...b, categories: b.categories.map(c => (c.id === id ? { ...c, hold: $(amount), keep } : c)) });
+const safe = (b, day) => e.summary(e.catchUp(b, day), day).safe;
+
+// ---------- Dates ----------
+
+test('Dates stay in the local day and move by days and months', () => {
+  same(today(new Date(2027, 0, 5, 23, 59)), '2027-01-05');
+  same(addDays('2027-02-28', 1), '2027-03-01');
+  same(daysBetween('2027-03-10', '2027-03-24'), 14);
+  same(addMonths('2027-12-15', 1), '2028-01-15');
+  same(isDate('2027-02-29'), false);
+  same(isDate('2028-02-29'), true);
+});
+
+test('A bill due on the 31st uses the last day of short months, then returns', () => {
+  const bill = { repeat: 'month', day: 31 };
+  same(e.dueAfter(bill, '2027-01-31'), '2027-02-28');
+  same(e.dueAfter(bill, '2027-02-28'), '2027-03-31');
+  same(e.dueAfter({ repeat: 'year', day: 29 }, '2028-02-29'), '2029-02-28');
+  same(e.dueAfter({ repeat: 'once', day: 1 }, '2027-01-01'), null);
+});
+
+// ---------- The number ----------
+
+test('The example in the money rules comes out at $800', () => {
+  let b = budget({ savings: { opening: 0, perPaycheck: $(200) } });
+  b = { ...b, periods: [{ ...b.periods[0], amount: $(40) }] };
+  b = hold(e.catchUp(b, '2027-01-08'), 'health', 80);
+  b = withBill(b, { name: 'Rent', amount: $(1400), next: '2027-02-05' });
+  b = { ...b, extras: [{ id: 'x', date: '2027-01-09', amount: $(60) }] };
+  b = spend(spend(b, '2027-01-10', 30, 'health'), '2027-01-11', 120);
+  const s = e.summary(b, '2027-01-13');
+  same([s.carried, s.paycheck, s.extra, s.bills, s.saving, s.holding, s.otherSpending],
+    [40, 1800, 60, 700, 200, 80, 120].map($));
+  same(s.safe, $(800));
+  same([s.days, s.perDay], [9, 8888]);
+});
+
+test('A new budget starts with the money in hand, and savings wait for the next paycheck', () => {
+  const b = budget({ savings: { opening: 0, perPaycheck: $(200) } });
+  same(safe(b, '2027-01-01'), $(500));
+  same(safe(b, '2027-01-08'), $(500 + 1800 - 200));
+});
+
+test('What is left or overspent carries into the next pay period', () => {
+  same(safe(spend(budget(), '2027-01-02', 450), '2027-01-08'), $(1850));
+  same(safe(spend(budget(), '2027-01-02', 650), '2027-01-08'), $(1650));
+});
+
+test('Overspending shows a negative number and nothing left per day', () => {
+  const s = e.summary(spend(budget(), '2027-01-02', 650), '2027-01-02');
+  same([s.safe, s.perDay], [$(-150), 0]);
+});
+
+// ---------- Paydays ----------
+
+test('Every paycheck that arrived while the app was closed is added once', () => {
+  const b = e.catchUp(budget(), '2027-02-10');
+  same(b.periods.map(p => p.date), ['2027-01-01', '2027-01-08', '2027-01-22', '2027-02-05']);
+  same(e.nextPayday(b), '2027-02-19');
+  same(e.catchUp(b, '2027-02-10') === b, true);
+});
+
+test('A different date or amount affects one paycheck only', () => {
+  const b = budget();
+  const changed = { ...b, pay: { ...b.pay, date: '2027-01-07', once: $(1500) } };
+  const after = e.catchUp(changed, '2027-01-22');
+  same(after.periods.slice(1).map(p => [p.date, p.amount]),
+    [['2027-01-07', $(1500)], ['2027-01-22', $(1800)]]);
+});
+
+test('Changing the usual paycheck leaves earlier ones alone', () => {
+  const b = e.catchUp(budget(), '2027-01-08');
+  const raised = e.catchUp({ ...b, pay: { ...b.pay, amount: $(2000) } }, '2027-01-22');
+  same(raised.periods.map(p => p.amount), [500, 1800, 2000].map($));
+});
+
+// ---------- Bills ----------
+
+test('A bill is split across the paychecks before it is due', () => {
+  const b = withBill(e.catchUp(budget(), '2027-01-08'), { name: 'Rent', amount: $(1400), next: '2027-02-01' });
+  same(safe(b, '2027-01-08'), $(500 + 1800 - 700));
+  same(safe(b, '2027-01-22'), $(500 + 3600 - 1400));
+});
+
+test('With one paycheck left, it covers the whole bill', () => {
+  const b = withBill(budget(), { name: 'Phone', amount: $(45), next: '2027-01-05' });
+  same(safe(b, '2027-01-01'), $(455));
+});
+
+test('A bill due on payday is covered by the paychecks before that day', () => {
+  const b = withBill(budget(), { name: 'Phone', amount: $(45), next: '2027-01-08', repeat: 'once' });
+  same(safe(b, '2027-01-01'), $(455));
+  const payday = e.summary(e.catchUp(b, '2027-01-08'), '2027-01-08');
+  same([payday.carried, payday.bills], [$(455), 0]);
+});
+
+test('A month with three paychecks splits the next bill three ways', () => {
+  let b = withBill(budget(), { name: 'Rent', amount: $(1000), next: '2027-04-01' });
+  b = { ...b, bills: [{ ...b.bills[0], from: '2027-04-01', next: '2027-05-01' }] };
+  b = { ...b, pay: { ...b.pay, slot: '2027-04-02' }, periods: [{ ...b.periods[0], date: '2027-03-20' }] };
+  const parts = e.shares(b, { amount: $(1000), from: '2027-04-01', due: '2027-05-01' });
+  same(parts, [
+    { date: '2027-04-02', amount: 33333 },
+    { date: '2027-04-16', amount: 33333 },
+    { date: '2027-04-30', amount: 33334 },
+  ]);
+});
+
+test('Paying a bill does not change the number when the amount is the same', () => {
+  const b = withBill(e.catchUp(budget(), '2027-01-22'), { name: 'Rent', amount: $(1400), next: '2027-02-01' });
+  const paid = e.settleBill(b, 'Rent', { paid: '2027-02-01' });
+  same(safe(b, '2027-02-01'), safe(paid, '2027-02-01'));
+  same([paid.bills[0].from, paid.bills[0].next], ['2027-02-01', '2027-03-01']);
+});
+
+test('Paying a different amount changes the number by the difference', () => {
+  const b = withBill(e.catchUp(budget(), '2027-01-08'), { name: 'Power', amount: $(100), next: '2027-02-01' });
+  const later = e.catchUp(b, '2027-01-22');
+  const paid = e.settleBill(later, 'Power', { paid: '2027-02-01', amount: $(120) });
+  same(safe(paid, '2027-02-01') - safe(later, '2027-02-01'), $(-20));
+});
+
+test('Paying early takes out what was not set aside yet', () => {
+  const b = withBill(e.catchUp(budget(), '2027-01-08'), { name: 'Rent', amount: $(1400), next: '2027-02-01' });
+  const paid = e.settleBill(b, 'Rent', { paid: '2027-01-10' });
+  same(safe(paid, '2027-01-10'), $(500 + 1800 - 1400));
+  same(safe(paid, '2027-01-22'), $(500 + 3600 - 1400));
+});
+
+test('Skipping a bill gives the money back', () => {
+  const b = withBill(budget(), { name: 'Phone', amount: $(45), next: '2027-01-05' });
+  const skipped = e.settleBill(b, 'Phone', { paid: '2027-01-05', skipped: true });
+  same(safe(skipped, '2027-01-05'), $(500));
+});
+
+test('A one-time bill is finished once it is paid', () => {
+  const b = withBill(budget(), { name: 'Tires', amount: $(200), next: '2027-01-05', repeat: 'once' });
+  const paid = e.settleBill(b, 'Tires', { paid: '2027-01-05' });
+  same([paid.bills.length, paid.payments.length], [0, 1]);
+  same(safe(paid, '2027-01-05'), $(300));
+});
+
+test('A weekly bill counts every time it falls in the pay period', () => {
+  const b = withBill(e.catchUp(budget(), '2027-01-08'), { name: 'Class', amount: $(10), next: '2027-01-12', repeat: 'week' });
+  same(safe(b, '2027-01-08'), $(500 + 1800 - 20));
+});
+
+test('A late bill stays set aside and shows as late until it is marked', () => {
+  const b = withBill(budget(), { name: 'Phone', amount: $(45), next: '2027-01-05' });
+  const status = day => e.summary(e.catchUp(b, day), day).reminders.map(r => r.status);
+  same(status('2027-01-01'), []);
+  same(status('2027-01-02'), ['due']);
+  same(status('2027-01-05'), ['due']);
+  same(status('2027-01-06'), ['late']);
+  same(safe(b, '2027-01-07'), $(455));
+});
+
+// ---------- Categories that hold money ----------
+
+test('Held money is used first, and only the rest comes out of safe to spend', () => {
+  const b = hold(budget(), 'health', 80);
+  same(safe(b, '2027-01-02'), $(420));
+  same(safe(spend(b, '2027-01-02', 30, 'health'), '2027-01-02'), $(420));
+  same(safe(spend(b, '2027-01-02', 100, 'health'), '2027-01-02'), $(400));
+});
+
+test('Unused held money goes back to safe to spend on payday', () => {
+  const b = spend(hold(budget(), 'health', 80), '2027-01-02', 30, 'health');
+  same(safe(b, '2027-01-08'), $(500 - 30 + 1800 - 80));
+});
+
+test('A category set to keep its money builds it up', () => {
+  const b = spend(hold(budget(), 'health', 80, true), '2027-01-02', 30, 'health');
+  const s = e.summary(e.catchUp(b, '2027-01-08'), '2027-01-08');
+  same([s.held[0].kept, s.held[0].left], [$(50), $(130)]);
+  same(s.safe, $(420 + 1800 - 80));
+});
+
+test('Turning holding off gives kept money back, once', () => {
+  const kept = e.catchUp(hold(budget(), 'health', 80, true), '2027-01-08');
+  const off = hold(kept, 'health', 0);
+  same(safe(off, '2027-01-08'), $(500 + 1800));
+  same(safe(off, '2027-01-22'), $(500 + 3600));
+});
+
+test('Changing how much is held leaves closed pay periods alone', () => {
+  const b = e.catchUp(hold(budget(), 'health', 80, true), '2027-01-08');
+  const s = e.summary(hold(b, 'health', 10, true), '2027-01-08');
+  same([s.held[0].kept, s.held[0].hold], [$(80), $(10)]);
+});
+
+// ---------- Savings ----------
+
+test('Savings are divided between goals and the rest is general', () => {
+  const b = budget({
+    savings: { opening: $(1000), perPaycheck: $(200) },
+    goals: [{ id: 'trip', name: 'Trip', target: $(1000), start: $(300), perPaycheck: $(80) }],
+  });
+  const s = e.savingsSummary(e.catchUp(b, '2027-01-22'));
+  same([s.total, s.goals[0].saved, s.general, s.generalPerPaycheck], [1400, 460, 940, 120].map($));
+  same(s.goals[0].progress, 0.46);
+});
+
+test('Removing a goal moves its money to general savings', () => {
+  const b = e.catchUp(budget({
+    savings: { opening: $(300), perPaycheck: $(100) },
+    goals: [{ id: 'trip', name: 'Trip', target: null, start: $(300), perPaycheck: $(100) }],
+  }), '2027-01-08');
+  const s = e.savingsSummary({ ...b, goals: [{ ...b.goals[0], removed: true }] });
+  same([s.total, s.general, s.goals.length], [$(400), $(400), 0]);
+});
+
+test('Moving money to savings lowers safe to spend, but interest does not', () => {
+  const b = budget({
+    moves: [
+      { id: 'a', date: '2027-01-02', amount: $(50), goal: null },
+      { id: 'b', date: '2027-01-03', amount: $(4), goal: null, outside: true },
+    ],
+  });
+  same(safe(b, '2027-01-03'), $(450));
+  same(e.savingsSummary(b).total, $(54));
+});
+
+// ---------- Nothing goes missing ----------
+
+test('Every cent is accounted for across 300 made-up budgets', () => {
+  let seed = 7;
+  const random = max => { seed = (seed * 16807) % 2147483647; return seed % max; };
+  const repeats = Object.keys(e.REPEATS);
+
+  for (let run = 0; run < 300; run++) {
+    let b = budget({ savings: { opening: 0, perPaycheck: random(30000) } });
+    let day = '2027-01-01';
+    for (let step = 0; step < 40; step++) {
+      day = addDays(day, random(6));
+      b = e.catchUp(b, day);
+      const action = random(6);
+      if (action === 0) b = spend(b, day, random(9000) / 100, random(2) ? 'fun' : 'health');
+      if (action === 1) b = hold(b, 'health', random(3) * 40, random(2) === 1);
+      if (action === 2 && b.bills.length < 5) {
+        b = { ...b, bills: [...b.bills, e.newBill(b, {
+          id: `b${step}`, name: `b${step}`, amount: random(150000), repeat: repeats[random(repeats.length)],
+          next: addDays(day, random(60)),
+        })] };
+      }
+      if (action === 3 && b.bills.length) {
+        b = e.settleBill(b, b.bills[random(b.bills.length)].id,
+          { paid: day, amount: random(150000), skipped: random(5) === 0 });
+      }
+      if (action === 4) b = { ...b, extras: [...b.extras, { id: `x${step}`, date: day, amount: random(20000) }] };
+      if (action === 5) b = { ...b, moves: [...b.moves, { id: `m${step}`, date: day, amount: random(9000) - 3000, goal: null }] };
+
+      const total = (list, pick = x => x.amount) => list.reduce((t, x) => t + pick(x), 0);
+      const s = e.summary(b, day);
+      const inBank = total(b.periods) + total(b.extras) - total(b.purchases) - total(b.payments)
+        - total(b.periods, p => p.saving) - total(b.moves);
+      const planned = s.safe + e.setAside(b) + total(s.held, h => h.left);
+      if (planned !== inBank) throw new Error(`Run ${run}, step ${step}: ${planned} is not ${inBank}`);
+    }
+  }
+});
