@@ -5,6 +5,7 @@ import { catchUp } from './engine.js';
 import { expenseScreen, extraScreen } from './entry.js';
 import { expensesScreen } from './expenses.js';
 import { homeScreen } from './home.js';
+import { keepOffline } from './offline.js';
 import { onMove, route } from './route.js';
 import {
   bankScreen, goalScreen, movedScreen, moveScreen, planScreen, savingsScreen,
@@ -92,6 +93,7 @@ try {
   newDay();
   // Asks the browser not to clear the budget when the device runs low on space.
   navigator.storage?.persist?.().catch(() => {});
+  keepOffline().catch(console.error);
 } catch (error) {
   console.error(error);
   app.replaceChildren(h('main', { className: 'home opening' },
