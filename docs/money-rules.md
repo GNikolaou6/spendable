@@ -37,7 +37,11 @@ All amounts here are made up.
 - If the real amount is different, safe to spend changes by the difference.
 - A bill stays set aside, with a reminder, until it's marked paid or skipped. Skipping it gives the money back.
 
-**Savings.** One total per paycheck, divided between goals. Whatever isn't given to a goal is General savings. Money can also be moved in or out at any time. Changing the plan starts with the next paycheck.
+**Savings.** One total per paycheck, divided between goals. Whatever isn't given to a goal is General savings. Changing the plan starts with the next paycheck.
+- Goals can't take more from a paycheck than the total.
+- Money can be moved between safe to spend, General savings and goals at any time.
+- Matching the bank adds or removes the difference, such as interest, in General savings. Safe to spend stays the same.
+- Removing a goal moves its money to General savings.
 
 **Categories.** An expense is an amount and a category. A category can hold money from each paycheck.
 - Expenses use the held money first. Anything over that comes out of safe to spend.

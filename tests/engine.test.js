@@ -323,6 +323,50 @@ test('Removing a goal moves its money to general savings', () => {
   same([s.total, s.general, s.goals.length], [$(400), $(400), 0]);
 });
 
+const withGoals = () => budget({
+  savings: { opening: $(300), perPaycheck: 0 },
+  goals: ['trip', 'car'].map(id => ({ id, name: id, target: null, start: $(100), perPaycheck: 0 })),
+});
+const places = b => {
+  const { total, general, goals } = e.savingsSummary(b);
+  return [safe(b, '2027-01-02'), total, general, ...goals.map(g => g.saved)];
+};
+const move = (b, from, to, id = 'm') =>
+  e.moveMoney(b, { id, date: '2027-01-02', amount: $(40), from, to });
+
+test('Money moves between safe to spend, general savings and goals', () => {
+  const b = withGoals();
+  same(places(b), [500, 300, 100, 100, 100].map($));
+  same(places(move(b, 'safe', 'general')), [460, 340, 140, 100, 100].map($));
+  same(places(move(b, 'safe', 'trip')), [460, 340, 100, 140, 100].map($));
+  same(places(move(b, 'trip', 'safe')), [540, 260, 100, 60, 100].map($));
+  same(places(move(b, 'trip', 'car')), [500, 300, 100, 60, 140].map($));
+  same(places(move(b, 'general', 'car')), [500, 300, 60, 100, 140].map($));
+  same(move(b, 'car', 'car') === b, true);
+});
+
+test('A repeated move counts once, and taking it back restores everything', () => {
+  const b = withGoals();
+  for (const [from, to] of [['safe', 'trip'], ['trip', 'car'], ['general', 'safe']]) {
+    const once = move(b, from, to);
+    same(move(once, from, to), once);
+    same(e.undoMove(once, 'm'), b);
+    same(e.moveList(once).map(m => [m.id, m.amount, m.from, m.to]), [['m', $(40), from, to]]);
+  }
+});
+
+test('Matching the bank changes general savings only', () => {
+  const b = withGoals();
+  const match = (x, total) => e.matchBank(x, { id: 'k', date: '2027-01-02', total });
+  same(places(match(b, $(304.12))), [500, 304.12, 104.12, 100, 100].map($));
+  same(places(match(b, $(150))), [500, 150, -50, 100, 100].map($));
+  same(match(b, $(300)) === b, true);
+  same(match(match(b, $(310)), $(310)), match(b, $(310)));
+  same(e.undoMove(match(b, $(310)), 'k'), b);
+  same([310, 290].map(n => e.moveList(match(b, $(n)))[0]).map(m => [m.amount, m.from, m.to]),
+    [[$(10), 'bank', 'general'], [$(10), 'general', 'bank']]);
+});
+
 test('Moving money to savings lowers safe to spend, but interest does not', () => {
   const b = budget({
     moves: [
@@ -362,7 +406,10 @@ test('Every cent is accounted for across 300 made-up budgets', () => {
           { paid: day, amount: random(150000), skipped: random(5) === 0 });
       }
       if (action === 4) b = { ...b, extras: [...b.extras, { id: `x${step}`, date: day, amount: random(20000) }] };
-      if (action === 5) b = { ...b, moves: [...b.moves, { id: `m${step}`, date: day, amount: random(9000) - 3000, goal: null }] };
+      if (action === 5) {
+        const [from, to] = [0, 0].map(() => ['safe', 'general', 'trip'][random(3)]);
+        b = e.moveMoney(b, { id: `m${step}`, date: day, amount: 1 + random(9000), from, to });
+      }
 
       const total = (list, pick = x => x.amount) => list.reduce((t, x) => t + pick(x), 0);
       const s = e.summary(b, day);

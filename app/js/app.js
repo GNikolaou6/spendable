@@ -5,6 +5,9 @@ import { expenseScreen, extraScreen } from './entry.js';
 import { expensesScreen } from './expenses.js';
 import { homeScreen } from './home.js';
 import { onMove, route } from './route.js';
+import {
+  bankScreen, goalScreen, movedScreen, moveScreen, planScreen, savingsScreen,
+} from './savings.js';
 import { settingsScreen } from './settings.js';
 import { setupScreen } from './setup.js';
 import { commit, current, load } from './store.js';
@@ -21,9 +24,15 @@ const SCREENS = {
   bill: { draw: billScreen, typing: true, back: 'bills' },
   pay: { draw: payScreen, typing: true, back: 'bills' },
   payment: { draw: paymentScreen, typing: true, back: 'bills' },
+  savings: { draw: savingsScreen, tab: 'savings' },
+  plan: { draw: planScreen, typing: true },
+  bank: { draw: bankScreen, typing: true },
+  goal: { draw: goalScreen, typing: true, back: 'savings' },
+  move: { draw: moveScreen, typing: true },
+  moved: { draw: movedScreen, typing: true, back: 'savings' },
   settings: { draw: settingsScreen, tab: 'settings' },
 };
-const TABS = { home: 'Home', bills: 'Bills', settings: 'Settings' };
+const TABS = { home: 'Home', bills: 'Bills', savings: 'Savings', settings: 'Settings' };
 
 const app = document.querySelector('#app');
 let day = today();

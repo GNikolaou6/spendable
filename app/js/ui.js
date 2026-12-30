@@ -42,17 +42,21 @@ function field({ label, hint, input, read }) {
   };
 }
 
-export const moneyField = ({ label, hint, value = '', positive = false, big = false }) => field({
+// An `optional` amount left empty reads as null. `check` returns what's wrong with an amount.
+export const moneyField = ({
+  label, hint, value = '', positive = false, big = false, optional = false, check = null,
+}) => field({
   label, hint,
   input: h('input', {
     type: 'text', inputMode: 'decimal', autocomplete: 'off', placeholder: '$0', value,
     className: big ? 'big' : '',
   }),
   read(text) {
+    if (optional && !text.trim()) return { value: null };
     const amount = parseMoney(text);
     if (amount === null) return { problem: 'Enter an amount, such as 1,250 or 45.50' };
     if (positive && !amount) return { problem: 'Enter an amount above zero' };
-    return { value: amount };
+    return { value: amount, problem: check?.(amount) };
   },
 });
 

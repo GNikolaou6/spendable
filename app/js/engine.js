@@ -16,8 +16,10 @@
 //   payments    [{ id, bill, name, amount, due, from, paid, skipped }]
 //   savings     { opening, perPaycheck }
 //   goals       [{ id, name, target, start, perPaycheck, removed }]
-//   moves       [{ id, date, amount, goal, outside }]  money into (+) or out of (−)
-//               savings. `outside` never touched safe to spend, such as interest.
+//   moves       [{ id, move, date, amount, goal, outside }]  money into (+) or out of (−)
+//               a goal, or General savings when `goal` is null. Moving between two goals
+//               makes two parts with the same `move`. `outside` never touched safe to
+//               spend, such as interest.
 
 import { addDays, addMonths, daysBetween } from './dates.js';
 
@@ -330,4 +332,45 @@ export function savingsSummary(budget) {
     general: total - sum(goals, g => g.saved),
     generalPerPaycheck: budget.savings.perPaycheck - sum(active, g => g.perPaycheck),
   };
+}
+
+// Moves money between two places: 'safe', 'general' or a goal's id.
+export function moveMoney(budget, { id, date, amount, from, to }) {
+  if (from === to) return budget;
+  const outside = from !== 'safe' && to !== 'safe';
+  const part = (place, signed, end) => ({
+    id: `${id}-${end}`, move: id, date, amount: signed,
+    goal: place === 'general' ? null : place, outside,
+  });
+  const parts = [];
+  if (from !== 'safe') parts.push(part(from, -amount, 'out'));
+  if (to !== 'safe') parts.push(part(to, amount, 'in'));
+  return parts.reduce((all, p) => saveItem(all, 'moves', p), budget);
+}
+
+// Makes the savings total equal to the bank's. The difference goes to General savings.
+export function matchBank(budget, { id, date, total }) {
+  const amount = total - savingsSummary(removeItem(budget, 'moves', id)).total;
+  if (!amount) return budget;
+  return saveItem(budget, 'moves', { id, move: id, date, amount, goal: null, outside: true });
+}
+
+export const undoMove = (budget, id) =>
+  ({ ...budget, moves: budget.moves.filter(m => m.move !== id) });
+
+// Every move as { id, date, amount, from, to }, latest first. `bank` stands for a
+// difference found by matching the bank.
+export function moveList(budget) {
+  const groups = new Map();
+  budget.moves.forEach((part, i) => {
+    groups.set(part.move, [...(groups.get(part.move) ?? []), { ...part, i }]);
+  });
+  return [...groups.values()].map(parts => {
+    const out = parts.find(p => p.amount < 0);
+    const into = parts.find(p => p.amount > 0);
+    const [{ move, date, amount, outside, i }] = parts;
+    const other = outside ? 'bank' : 'safe';
+    const place = part => (part ? part.goal ?? 'general' : other);
+    return { id: move, date, amount: Math.abs(amount), from: place(out), to: place(into), i };
+  }).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.i - a.i));
 }
