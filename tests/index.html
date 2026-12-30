@@ -12,7 +12,9 @@
 <ul id="list"></ul>
 <script type="module">
   import { runAll } from './check.js';
+  import './backup.test.js';
   import './engine.test.js';
+  import './money.test.js';
   const results = runAll();
   const passed = results.filter(r => !r.error).length;
   document.querySelector('#total').textContent = `${passed} of ${results.length} passed`;

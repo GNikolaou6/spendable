@@ -9,15 +9,20 @@
 //               arrived, oldest first. `holds` is filled in when the period closes, so
 //               later changes to a category can't rewrite the past.
 //   extras      [{ id, date, amount }]
-//   purchases   [{ id, date, amount, category }]
+//   purchases   [{ id, date, amount, category }]  called expenses on screen
 //   categories  [{ id, name, hold, keep, removed }]
 //   bills       [{ id, name, amount, repeat, day, next, from }]  `next` is the earliest
 //               date not paid yet; paychecks from `from` until then share it.
 //   payments    [{ id, bill, name, amount, due, from, paid, skipped }]
 //   savings     { opening, perPaycheck }
 //   goals       [{ id, name, target, start, perPaycheck, removed }]
-//   moves       [{ id, date, amount, goal, outside }]  money into (+) or out of (−)
-//               savings. `outside` never touched safe to spend, such as interest.
+//   moves       [{ id, move, date, amount, goal, outside }]  money into (+) or out of (−)
+//               a goal, or General savings when `goal` is null. Moving between two goals
+//               makes two parts with the same `move`. `outside` never touched safe to
+//               spend, such as interest.
+//   backedUp    when a backup was last saved, if ever
+//
+// When this changes, the checks in backup.js have to change too.
 
 import { addDays, addMonths, daysBetween } from './dates.js';
 
@@ -80,6 +85,23 @@ export function catchUp(budget, today) {
   return periods === budget.periods ? budget : { ...budget, pay, periods };
 }
 
+// Changes the next paycheck. With `only`, the ones after it stay as they were.
+export function changePaycheck(budget, { amount, date, only }) {
+  const { pay } = budget;
+  return {
+    ...budget,
+    pay: only
+      ? { ...pay, date: date === pay.slot ? null : date, once: amount === pay.amount ? null : amount }
+      : { amount, slot: date, date: null, once: null },
+  };
+}
+
+// Corrects the money that started the current pay period.
+export const correctCurrent = (budget, amount) => ({
+  ...budget,
+  periods: budget.periods.map(p => (p === last(budget.periods) ? { ...p, amount } : p)),
+});
+
 // Start dates of the pay periods, real ones first, then expected ones up to `until`.
 function paydays(budget, until) {
   const dates = budget.periods.map(p => p.date);
@@ -90,6 +112,25 @@ function paydays(budget, until) {
   }
   return dates;
 }
+
+// ---------- Expenses and extra money ----------
+
+// `list` is 'purchases' or 'extras'. Saving the same id again replaces it, so a
+// repeated save can't add a second copy.
+export const saveItem = (budget, list, item) => ({
+  ...budget,
+  [list]: budget[list].some(i => i.id === item.id)
+    ? budget[list].map(i => (i.id === item.id ? item : i))
+    : [...budget[list], item],
+});
+
+export const removeItem = (budget, list, id) =>
+  ({ ...budget, [list]: budget[list].filter(i => i.id !== id) });
+
+// Both lists together, newest day first and the latest added first within a day.
+export const activity = budget => ['purchases', 'extras']
+  .flatMap(list => budget[list].map((item, i) => ({ ...item, list, i })))
+  .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.i - a.i));
 
 // ---------- Bills ----------
 
@@ -138,13 +179,17 @@ const billShares = budget => [
 export const setAside = budget =>
   sum(unpaidShares(budget).filter(s => s.date <= last(budget.periods).date), s => s.amount);
 
-// Marks the earliest unpaid date as paid. A skipped bill counts as nothing.
-export function settleBill(budget, billId, { paid, amount, skipped = false }) {
+// Marks the earliest unpaid date as paid. A skipped bill counts as nothing. With `due`,
+// nothing happens unless that is still the date to pay, so a repeated tap can't pay the
+// next one too.
+export function settleBill(budget, billId, { paid, amount, skipped = false, due = null }) {
   const bill = budget.bills.find(b => b.id === billId);
+  if (!bill || (due && bill.next !== due)) return budget;
   const payment = {
     id: `${bill.id}:${bill.next}`, bill: bill.id, name: bill.name,
     amount: skipped ? 0 : amount ?? bill.amount,
     due: bill.next, from: bill.from, paid, skipped,
+    usual: { amount: bill.amount, repeat: bill.repeat, day: bill.day },
   };
   const next = dueAfter(bill, bill.next);
   return {
@@ -155,6 +200,29 @@ export function settleBill(budget, billId, { paid, amount, skipped = false }) {
       : budget.bills.filter(b => b !== bill),
   };
 }
+
+// Only the latest payment of a bill can be taken back, and not after the bill was removed.
+export const canUnsettle = (budget, payment) => {
+  const bill = budget.bills.find(b => b.id === payment.bill);
+  return bill ? bill.from === payment.due : payment.usual.repeat === 'once';
+};
+
+// Makes a paid or skipped bill unpaid again.
+export function unsettleBill(budget, paymentId) {
+  const payment = budget.payments.find(p => p.id === paymentId);
+  if (!payment || !canUnsettle(budget, payment)) return budget;
+  const bill = budget.bills.find(b => b.id === payment.bill)
+    ?? { id: payment.bill, name: payment.name, ...payment.usual };
+  return saveItem(removeItem(budget, 'payments', paymentId), 'bills',
+    { ...bill, next: payment.due, from: payment.from });
+}
+
+// Changes a bill from its next due date on. Payments already made stay as they are.
+export const editBill = (bill, { name, amount, repeat, next }) => ({
+  ...bill, name, amount, repeat, next,
+  // The 31st stays the aim while a shorter month shows the 30th.
+  day: next === bill.next ? bill.day : Number(next.slice(8)),
+});
 
 // What to show for each bill, earliest first.
 export function billList(budget, today) {
@@ -267,4 +335,45 @@ export function savingsSummary(budget) {
     general: total - sum(goals, g => g.saved),
     generalPerPaycheck: budget.savings.perPaycheck - sum(active, g => g.perPaycheck),
   };
+}
+
+// Moves money between two places: 'safe', 'general' or a goal's id.
+export function moveMoney(budget, { id, date, amount, from, to }) {
+  if (from === to) return budget;
+  const outside = from !== 'safe' && to !== 'safe';
+  const part = (place, signed, end) => ({
+    id: `${id}-${end}`, move: id, date, amount: signed,
+    goal: place === 'general' ? null : place, outside,
+  });
+  const parts = [];
+  if (from !== 'safe') parts.push(part(from, -amount, 'out'));
+  if (to !== 'safe') parts.push(part(to, amount, 'in'));
+  return parts.reduce((all, p) => saveItem(all, 'moves', p), budget);
+}
+
+// Makes the savings total equal to the bank's. The difference goes to General savings.
+export function matchBank(budget, { id, date, total }) {
+  const amount = total - savingsSummary(removeItem(budget, 'moves', id)).total;
+  if (!amount) return budget;
+  return saveItem(budget, 'moves', { id, move: id, date, amount, goal: null, outside: true });
+}
+
+export const undoMove = (budget, id) =>
+  ({ ...budget, moves: budget.moves.filter(m => m.move !== id) });
+
+// Every move as { id, date, amount, from, to }, latest first. `bank` stands for a
+// difference found by matching the bank.
+export function moveList(budget) {
+  const groups = new Map();
+  budget.moves.forEach((part, i) => {
+    groups.set(part.move, [...(groups.get(part.move) ?? []), { ...part, i }]);
+  });
+  return [...groups.values()].map(parts => {
+    const out = parts.find(p => p.amount < 0);
+    const into = parts.find(p => p.amount > 0);
+    const [{ move, date, amount, outside, i }] = parts;
+    const other = outside ? 'bank' : 'safe';
+    const place = part => (part ? part.goal ?? 'general' : other);
+    return { id: move, date, amount: Math.abs(amount), from: place(out), to: place(into), i };
+  }).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.i - a.i));
 }

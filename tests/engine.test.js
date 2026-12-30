@@ -97,6 +97,57 @@ test('Changing the usual paycheck leaves earlier ones alone', () => {
   same(raised.periods.map(p => p.amount), [500, 1800, 2000].map($));
 });
 
+test('The next paycheck can change once, or from then on', () => {
+  const change = { amount: $(1500), date: '2027-01-07' };
+  const list = b => e.catchUp(b, '2027-01-22').periods.slice(1).map(p => [p.date, p.amount]);
+  same(list(e.changePaycheck(budget(), { ...change, only: true })),
+    [['2027-01-07', $(1500)], ['2027-01-22', $(1800)]]);
+  same(list(e.changePaycheck(budget(), { ...change, only: false })),
+    [['2027-01-07', $(1500)], ['2027-01-21', $(1500)]]);
+  const back = e.changePaycheck(e.changePaycheck(budget(), { ...change, only: true }),
+    { amount: $(1800), date: '2027-01-08', only: true });
+  same(back.pay, budget().pay);
+});
+
+test('Correcting this pay period changes the number by the difference', () => {
+  const b = e.catchUp(budget(), '2027-01-08');
+  same(safe(e.correctCurrent(b, $(1750)), '2027-01-08'), safe(b, '2027-01-08') - $(50));
+});
+
+// ---------- Expenses and extra money ----------
+
+test('Saving the same expense twice keeps one copy, and saving again changes it', () => {
+  const item = { id: 'a', date: '2027-01-02', amount: $(12), category: 'fun' };
+  const once = e.saveItem(budget(), 'purchases', item);
+  same(safe(e.saveItem(once, 'purchases', item), '2027-01-02'), $(488));
+  same(safe(e.saveItem(once, 'purchases', { ...item, amount: $(20) }), '2027-01-02'), $(480));
+});
+
+test('Deleting an expense gives the money back, and undo takes it again', () => {
+  const item = { id: 'a', date: '2027-01-02', amount: $(12), category: 'fun' };
+  const gone = e.removeItem(e.saveItem(budget(), 'purchases', item), 'purchases', 'a');
+  same(safe(gone, '2027-01-02'), $(500));
+  same(safe(e.saveItem(gone, 'purchases', item), '2027-01-02'), $(488));
+});
+
+test('Moving an expense to an earlier pay period keeps the total right', () => {
+  const later = e.catchUp(budget(), '2027-01-08');
+  const item = { id: 'a', date: '2027-01-08', amount: $(12), category: 'fun' };
+  const now = e.summary(e.saveItem(later, 'purchases', item), '2027-01-08');
+  const moved = e.summary(e.saveItem(later, 'purchases', { ...item, date: '2027-01-02' }), '2027-01-08');
+  same([now.safe, moved.safe], [$(2288), $(2288)]);
+  same([now.spent, moved.spent], [$(12), 0]);
+});
+
+test('The list shows the newest day first, then the latest added', () => {
+  let b = budget();
+  for (const [id, date] of [['a', '2027-01-02'], ['b', '2027-01-03'], ['c', '2027-01-02']]) {
+    b = e.saveItem(b, 'purchases', { id, date, amount: 100, category: 'fun' });
+  }
+  b = e.saveItem(b, 'extras', { id: 'x', date: '2027-01-04', amount: 100 });
+  same(e.activity(b).map(i => i.id), ['x', 'b', 'c', 'a']);
+});
+
 // ---------- Bills ----------
 
 test('A bill is split across the paychecks before it is due', () => {
@@ -178,6 +229,45 @@ test('A late bill stays set aside and shows as late until it is marked', () => {
   same(safe(b, '2027-01-07'), $(455));
 });
 
+test('A repeated tap on Mark paid does not pay the next one too', () => {
+  const b = withBill(budget(), { name: 'Phone', amount: $(45), next: '2027-01-05' });
+  const pay = x => e.settleBill(x, 'Phone', { paid: '2027-01-05', due: '2027-01-05' });
+  same(pay(pay(b)), pay(b));
+  same(e.settleBill(b, 'gone', { paid: '2027-01-05' }) === b, true);
+});
+
+test('Marking a bill as not paid puts everything back', () => {
+  for (const repeat of ['month', 'once']) {
+    const b = withBill(budget(), { name: 'Rent', amount: $(1400), next: '2027-01-31', repeat });
+    for (const how of [{ amount: $(1500) }, { skipped: true }]) {
+      const paid = e.settleBill(b, 'Rent', { paid: '2027-01-02', ...how });
+      same(e.unsettleBill(paid, 'Rent:2027-01-31'), b);
+    }
+  }
+});
+
+test('Only the latest payment can be taken back, and not for a removed bill', () => {
+  let b = withBill(budget(), { name: 'Phone', amount: $(45), next: '2027-01-05' });
+  b = e.settleBill(e.settleBill(b, 'Phone', { paid: '2027-01-05' }), 'Phone', { paid: '2027-01-06' });
+  same(b.payments.map(p => e.canUnsettle(b, p)), [false, true]);
+  same(e.unsettleBill(b, 'Phone:2027-01-05') === b, true);
+  same(e.canUnsettle(e.removeItem(b, 'bills', 'Phone'), b.payments[1]), false);
+});
+
+test('Removing a bill returns what was set aside but keeps past payments', () => {
+  const b = withBill(budget(), { name: 'Phone', amount: $(45), next: '2027-01-05' });
+  same(safe(e.removeItem(b, 'bills', 'Phone'), '2027-01-02'), $(500));
+  const paid = e.settleBill(b, 'Phone', { paid: '2027-01-05' });
+  same(safe(e.removeItem(paid, 'bills', 'Phone'), '2027-01-05'), $(455));
+});
+
+test('Changing a bill keeps the 31st unless the date changes', () => {
+  const bill = { id: 'a', name: 'Rent', amount: 100, repeat: 'month', next: '2027-02-28', day: 31, from: '2027-01-31' };
+  same(e.editBill(bill, { ...bill, amount: 200 }).day, 31);
+  const moved = e.editBill(bill, { ...bill, next: '2027-03-15' });
+  same([moved.day, moved.from], [15, '2027-01-31']);
+});
+
 // ---------- Categories that hold money ----------
 
 test('Held money is used first, and only the rest comes out of safe to spend', () => {
@@ -212,6 +302,20 @@ test('Changing how much is held leaves closed pay periods alone', () => {
   same([s.held[0].kept, s.held[0].hold], [$(80), $(10)]);
 });
 
+test('Removing a category gives its money back and keeps its expenses', () => {
+  const b = e.catchUp(spend(hold(budget(), 'health', 80, true), '2027-01-02', 30, 'health'), '2027-01-08');
+  const gone = e.saveItem(b, 'categories', { ...b.categories[0], removed: true });
+  const s = e.summary(gone, '2027-01-08');
+  same([s.safe, s.held.length, e.activity(gone).length], [$(500 - 30 + 1800), 0, 1]);
+  same(safe(gone, '2027-01-22'), $(500 - 30 + 3600));
+  same(e.saveItem(gone, 'categories', { ...b.categories[0], removed: false }).categories[0].removed, false);
+});
+
+test('Holding money after spending covers what was already spent this pay period', () => {
+  const b = spend(budget(), '2027-01-02', 30, 'health');
+  same([safe(b, '2027-01-02'), safe(hold(b, 'health', 80), '2027-01-02')], [$(470), $(420)]);
+});
+
 // ---------- Savings ----------
 
 test('Savings are divided between goals and the rest is general', () => {
@@ -231,6 +335,50 @@ test('Removing a goal moves its money to general savings', () => {
   }), '2027-01-08');
   const s = e.savingsSummary({ ...b, goals: [{ ...b.goals[0], removed: true }] });
   same([s.total, s.general, s.goals.length], [$(400), $(400), 0]);
+});
+
+const withGoals = () => budget({
+  savings: { opening: $(300), perPaycheck: 0 },
+  goals: ['trip', 'car'].map(id => ({ id, name: id, target: null, start: $(100), perPaycheck: 0 })),
+});
+const places = b => {
+  const { total, general, goals } = e.savingsSummary(b);
+  return [safe(b, '2027-01-02'), total, general, ...goals.map(g => g.saved)];
+};
+const move = (b, from, to, id = 'm') =>
+  e.moveMoney(b, { id, date: '2027-01-02', amount: $(40), from, to });
+
+test('Money moves between safe to spend, general savings and goals', () => {
+  const b = withGoals();
+  same(places(b), [500, 300, 100, 100, 100].map($));
+  same(places(move(b, 'safe', 'general')), [460, 340, 140, 100, 100].map($));
+  same(places(move(b, 'safe', 'trip')), [460, 340, 100, 140, 100].map($));
+  same(places(move(b, 'trip', 'safe')), [540, 260, 100, 60, 100].map($));
+  same(places(move(b, 'trip', 'car')), [500, 300, 100, 60, 140].map($));
+  same(places(move(b, 'general', 'car')), [500, 300, 60, 100, 140].map($));
+  same(move(b, 'car', 'car') === b, true);
+});
+
+test('A repeated move counts once, and taking it back restores everything', () => {
+  const b = withGoals();
+  for (const [from, to] of [['safe', 'trip'], ['trip', 'car'], ['general', 'safe']]) {
+    const once = move(b, from, to);
+    same(move(once, from, to), once);
+    same(e.undoMove(once, 'm'), b);
+    same(e.moveList(once).map(m => [m.id, m.amount, m.from, m.to]), [['m', $(40), from, to]]);
+  }
+});
+
+test('Matching the bank changes general savings only', () => {
+  const b = withGoals();
+  const match = (x, total) => e.matchBank(x, { id: 'k', date: '2027-01-02', total });
+  same(places(match(b, $(304.12))), [500, 304.12, 104.12, 100, 100].map($));
+  same(places(match(b, $(150))), [500, 150, -50, 100, 100].map($));
+  same(match(b, $(300)) === b, true);
+  same(match(match(b, $(310)), $(310)), match(b, $(310)));
+  same(e.undoMove(match(b, $(310)), 'k'), b);
+  same([310, 290].map(n => e.moveList(match(b, $(n)))[0]).map(m => [m.amount, m.from, m.to]),
+    [[$(10), 'bank', 'general'], [$(10), 'general', 'bank']]);
 });
 
 test('Moving money to savings lowers safe to spend, but interest does not', () => {
@@ -257,7 +405,8 @@ test('Every cent is accounted for across 300 made-up budgets', () => {
     for (let step = 0; step < 40; step++) {
       day = addDays(day, random(6));
       b = e.catchUp(b, day);
-      const action = random(6);
+      const action = random(7);
+      if (action === 6 && b.payments.length) b = e.unsettleBill(b, b.payments.at(-1).id);
       if (action === 0) b = spend(b, day, random(9000) / 100, random(2) ? 'fun' : 'health');
       if (action === 1) b = hold(b, 'health', random(3) * 40, random(2) === 1);
       if (action === 2 && b.bills.length < 5) {
@@ -271,7 +420,10 @@ test('Every cent is accounted for across 300 made-up budgets', () => {
           { paid: day, amount: random(150000), skipped: random(5) === 0 });
       }
       if (action === 4) b = { ...b, extras: [...b.extras, { id: `x${step}`, date: day, amount: random(20000) }] };
-      if (action === 5) b = { ...b, moves: [...b.moves, { id: `m${step}`, date: day, amount: random(9000) - 3000, goal: null }] };
+      if (action === 5) {
+        const [from, to] = [0, 0].map(() => ['safe', 'general', 'trip'][random(3)]);
+        b = e.moveMoney(b, { id: `m${step}`, date: day, amount: 1 + random(9000), from, to });
+      }
 
       const total = (list, pick = x => x.amount) => list.reduce((t, x) => t + pick(x), 0);
       const s = e.summary(b, day);
