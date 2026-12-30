@@ -1,6 +1,7 @@
 import { runAll } from './check.js';
 import './backup.test.js';
 import './engine.test.js';
+import './files.test.js';
 import './money.test.js';
 
 const results = runAll();

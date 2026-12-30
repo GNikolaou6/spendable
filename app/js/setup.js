@@ -3,6 +3,7 @@
 import { addDays, today } from './dates.js';
 import { PAY_EVERY, startBudget } from './engine.js';
 import { restoreButton } from './files.js';
+import { installFirst } from './offline.js';
 import { commit } from './store.js';
 import { dateField, form, h, moneyField, toast } from './ui.js';
 
@@ -13,6 +14,7 @@ export function setupScreen() {
   return h('main', { className: 'setup' },
     h('h1', {}, 'Let’s find your number'),
     h('p', { className: 'lead' }, 'Three answers show what’s safe to spend until payday.'),
+    installFirst(),
     form({
       button: 'Show my number',
       fields: [
