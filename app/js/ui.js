@@ -42,9 +42,12 @@ function field({ label, hint, input, read }) {
   };
 }
 
-export const moneyField = ({ label, hint, value = '', positive = false }) => field({
+export const moneyField = ({ label, hint, value = '', positive = false, big = false }) => field({
   label, hint,
-  input: h('input', { type: 'text', inputMode: 'decimal', autocomplete: 'off', placeholder: '$0', value }),
+  input: h('input', {
+    type: 'text', inputMode: 'decimal', autocomplete: 'off', placeholder: '$0', value,
+    className: big ? 'big' : '',
+  }),
   read(text) {
     const amount = parseMoney(text);
     if (amount === null) return { problem: 'Enter an amount, such as 1,250 or 45.50' };
@@ -106,9 +109,17 @@ export function ask({ title, text, yes, no = 'Cancel' }) {
 
 let toastTimer;
 
-export function toast(text) {
+// A short message, with an optional button such as Undo.
+export function toast(text, action = null) {
   const box = document.querySelector('#toast');
-  box.textContent = text;
+  const clear = () => box.replaceChildren();
+  box.replaceChildren(h('span', {}, text), ...(action ? [h('button', {
+    type: 'button', className: 'plain',
+    onclick() {
+      clear();
+      action.run();
+    },
+  }, action.label)] : []));
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { box.textContent = ''; }, 5000);
+  toastTimer = setTimeout(clear, action ? 8000 : 5000);
 }

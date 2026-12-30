@@ -1,4 +1,4 @@
-// Just the number.
+// Just the number, and a way to add to it.
 
 import { longDate, today } from './dates.js';
 import { summary } from './engine.js';
@@ -16,8 +16,11 @@ export function homeScreen(budget) {
         : `About ${wholeDollars(perDay)} a day`;
 
   return h('main', { className: 'home' },
-    h('h1', { className: 'label' }, over ? 'Over by' : 'Safe to spend'),
-    h('p', { className: `number${over ? ' over' : ''}${number.length > 6 ? ' long' : ''}` }, number),
-    h('p', { className: 'label' }, `until ${longDate(end)}`),
-    h('p', { className: 'note' }, note));
+    h('div', { className: 'middle' },
+      h('h1', { className: 'label' }, over ? 'Over by' : 'Safe to spend'),
+      h('p', { className: `number${over ? ' over' : ''}${number.length > 6 ? ' long' : ''}` }, number),
+      h('p', { className: 'label' }, `until ${longDate(end)}`),
+      h('p', { className: 'note' }, note)),
+    h('a', { className: 'button main', href: '#expense' }, 'Add expense'),
+    h('a', { className: 'button plain', href: '#expenses' }, 'See expenses and extra money'));
 }

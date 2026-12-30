@@ -6,7 +6,7 @@ It runs in the browser, works offline, and can be installed on a phone or comput
 
 ## How it works
 
-You enter your paycheck, bills and savings once. After that, adding a purchase takes an amount and a category. The rules behind the number are in [docs/money-rules.md](docs/money-rules.md).
+You enter your paycheck, bills and savings once. After that, adding an expense takes an amount and a category. The rules behind the number are in [docs/money-rules.md](docs/money-rules.md).
 
 ## What's in here
 

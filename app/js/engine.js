@@ -9,7 +9,7 @@
 //               arrived, oldest first. `holds` is filled in when the period closes, so
 //               later changes to a category can't rewrite the past.
 //   extras      [{ id, date, amount }]
-//   purchases   [{ id, date, amount, category }]
+//   purchases   [{ id, date, amount, category }]  called expenses on screen
 //   categories  [{ id, name, hold, keep, removed }]
 //   bills       [{ id, name, amount, repeat, day, next, from }]  `next` is the earliest
 //               date not paid yet; paychecks from `from` until then share it.
@@ -107,6 +107,25 @@ function paydays(budget, until) {
   }
   return dates;
 }
+
+// ---------- Expenses and extra money ----------
+
+// `list` is 'purchases' or 'extras'. Saving the same id again replaces it, so a
+// repeated save can't add a second copy.
+export const saveItem = (budget, list, item) => ({
+  ...budget,
+  [list]: budget[list].some(i => i.id === item.id)
+    ? budget[list].map(i => (i.id === item.id ? item : i))
+    : [...budget[list], item],
+});
+
+export const removeItem = (budget, list, id) =>
+  ({ ...budget, [list]: budget[list].filter(i => i.id !== id) });
+
+// Both lists together, newest day first and the latest added first within a day.
+export const activity = budget => ['purchases', 'extras']
+  .flatMap(list => budget[list].map((item, i) => ({ ...item, list, i })))
+  .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.i - a.i));
 
 // ---------- Bills ----------
 

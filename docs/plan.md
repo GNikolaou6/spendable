@@ -6,7 +6,7 @@ Each line is one issue and one pull request.
 
 1. Money rules and their checks
 2. Setup, the home screen and saving on the device
-3. Add, edit and delete purchases and extra money
+3. Add, edit and delete expenses and extra money
 4. Bills with reminders
 5. Savings goals
 6. Categories that can hold money
@@ -24,6 +24,6 @@ Each line is one issue and one pull request.
 ## Design
 
 - Dark and minimal, with one blue color.
-- The home screen shows the number first: safe to spend, the next payday, about how much that is per day, the next bill, and one button to add a purchase.
+- The home screen shows the number first: safe to spend, the next payday, about how much that is per day, the next bill, and one button to add an expense.
 - Four tabs: Home, Bills, Savings, Settings.
-- Adding a purchase should take under ten seconds.
+- Adding an expense should take under ten seconds.

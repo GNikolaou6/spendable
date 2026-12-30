@@ -114,6 +114,40 @@ test('Correcting this pay period changes the number by the difference', () => {
   same(safe(e.correctCurrent(b, $(1750)), '2027-01-08'), safe(b, '2027-01-08') - $(50));
 });
 
+// ---------- Expenses and extra money ----------
+
+test('Saving the same expense twice keeps one copy, and saving again changes it', () => {
+  const item = { id: 'a', date: '2027-01-02', amount: $(12), category: 'fun' };
+  const once = e.saveItem(budget(), 'purchases', item);
+  same(safe(e.saveItem(once, 'purchases', item), '2027-01-02'), $(488));
+  same(safe(e.saveItem(once, 'purchases', { ...item, amount: $(20) }), '2027-01-02'), $(480));
+});
+
+test('Deleting an expense gives the money back, and undo takes it again', () => {
+  const item = { id: 'a', date: '2027-01-02', amount: $(12), category: 'fun' };
+  const gone = e.removeItem(e.saveItem(budget(), 'purchases', item), 'purchases', 'a');
+  same(safe(gone, '2027-01-02'), $(500));
+  same(safe(e.saveItem(gone, 'purchases', item), '2027-01-02'), $(488));
+});
+
+test('Moving an expense to an earlier pay period keeps the total right', () => {
+  const later = e.catchUp(budget(), '2027-01-08');
+  const item = { id: 'a', date: '2027-01-08', amount: $(12), category: 'fun' };
+  const now = e.summary(e.saveItem(later, 'purchases', item), '2027-01-08');
+  const moved = e.summary(e.saveItem(later, 'purchases', { ...item, date: '2027-01-02' }), '2027-01-08');
+  same([now.safe, moved.safe], [$(2288), $(2288)]);
+  same([now.spent, moved.spent], [$(12), 0]);
+});
+
+test('The list shows the newest day first, then the latest added', () => {
+  let b = budget();
+  for (const [id, date] of [['a', '2027-01-02'], ['b', '2027-01-03'], ['c', '2027-01-02']]) {
+    b = e.saveItem(b, 'purchases', { id, date, amount: 100, category: 'fun' });
+  }
+  b = e.saveItem(b, 'extras', { id: 'x', date: '2027-01-04', amount: 100 });
+  same(e.activity(b).map(i => i.id), ['x', 'b', 'c', 'a']);
+});
+
 // ---------- Bills ----------
 
 test('A bill is split across the paychecks before it is due', () => {

@@ -1,33 +1,46 @@
 import { today } from './dates.js';
 import { catchUp } from './engine.js';
+import { expenseScreen, extraScreen } from './entry.js';
+import { expensesScreen } from './expenses.js';
 import { homeScreen } from './home.js';
+import { onMove, route } from './route.js';
 import { settingsScreen } from './settings.js';
 import { setupScreen } from './setup.js';
 import { commit, current, load } from './store.js';
 import { h, toast } from './ui.js';
 
+// `typing` screens aren't redrawn while they're open, so nothing half-typed is lost.
 const SCREENS = {
-  home: { name: 'Home', draw: homeScreen },
-  settings: { name: 'Settings', draw: settingsScreen },
+  home: { draw: homeScreen, tab: 'home' },
+  expenses: { draw: expensesScreen, tab: 'home' },
+  expense: { draw: expenseScreen, typing: true },
+  extra: { draw: extraScreen, typing: true },
+  settings: { draw: settingsScreen, tab: 'settings' },
 };
+const TABS = { home: 'Home', settings: 'Settings' };
 
 const app = document.querySelector('#app');
 let day = today();
+let open = null;
 
 const tabs = active => h('nav', { 'aria-label': 'Main' },
-  Object.entries(SCREENS).map(([id, { name }]) => h('a', {
+  Object.entries(TABS).map(([id, name]) => h('a', {
     href: `#${id}`, ...(id === active && { 'aria-current': 'page' }),
   }, h('span', { className: `icon ${id}`, 'aria-hidden': 'true' }), name)));
 
 function draw() {
   const budget = current();
   if (!budget) {
-    // Keep what is being typed if setup is already on screen.
-    if (!app.querySelector('.setup')) app.replaceChildren(setupScreen());
+    if (open !== 'setup') app.replaceChildren(setupScreen());
+    open = 'setup';
     return;
   }
-  const id = location.hash.slice(1) in SCREENS ? location.hash.slice(1) : 'home';
-  app.replaceChildren(SCREENS[id].draw(budget), tabs(id));
+  const { screen, id } = route();
+  const { draw: make, tab, typing } = SCREENS[screen] ?? SCREENS.home;
+  if (typing && open === location.hash) return;
+  open = location.hash;
+  app.replaceChildren(make(budget, id), ...(tab ? [tabs(tab)] : []));
+  if (typing && !id) app.querySelector('input').focus();
 }
 
 // Adds paychecks that have arrived.
@@ -47,7 +60,7 @@ try {
     changed: draw,
     failed: () => toast('That didn’t save, so it was undone. Please try again.'),
   });
-  addEventListener('hashchange', () => {
+  onMove(() => {
     draw();
     scrollTo(0, 0);
   });
@@ -58,7 +71,7 @@ try {
   navigator.storage?.persist?.().catch(() => {});
 } catch (error) {
   console.error(error);
-  app.replaceChildren(h('main', { className: 'home' },
+  app.replaceChildren(h('main', { className: 'home opening' },
     h('h1', {}, 'Your budget couldn’t be opened'),
     h('p', { className: 'label' }, 'It hasn’t been erased. Close other Spendable windows, then reload this page. Private windows may not allow saving.')));
 }
