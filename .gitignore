@@ -1,0 +1,5 @@
+# Local tool settings
+.claude/
+
+# Backups made by the app hold a real budget. Never add one to this project.
+spendable-backup*.json

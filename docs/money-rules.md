@@ -1,0 +1,50 @@
+# Money rules
+
+All amounts here are made up.
+
+## The number
+
+| | |
+|---|---|
+| Carried over from last paycheck | $40 |
+| Paycheck | +$1,800 |
+| Extra money | +$60 |
+| Bills (half of a $1,400 rent) | −$700 |
+| Savings | −$200 |
+| Health: holding $80, spent $30 | −$80 |
+| Other purchases | −$120 |
+| **Safe to spend** | **$800** |
+
+## Words
+
+- **Pay period**: from one payday up to the day before the next.
+- **Set aside**: money kept for a bill that isn't paid yet.
+- **Held**: money kept for a category, such as Health.
+- **Safe to spend**: what's left after everything above.
+
+## Rules
+
+**Starting out.** Setup asks what you have to spend until your next payday. That amount is the first pay period. Savings start with the next paycheck, because this one's savings have already been moved.
+
+**Paychecks.** One arrives every two weeks by itself. The next one can have a different date or amount without changing the ones after it. A third paycheck in a month is treated like any other.
+
+**Extra money.** All of it goes to safe to spend on the day it's added.
+
+**Bills.** Each bill is split evenly across the paychecks that arrive after the last time it was due and before it's due again.
+- A bill due on payday is covered by the paychecks before that day.
+- If only one paycheck is left, that one covers the whole bill.
+- If a bill is paid early, whatever wasn't set aside yet comes out right away.
+- If the real amount is different, safe to spend changes by the difference.
+- A bill stays set aside, with a reminder, until it's marked paid or skipped. Skipping it gives the money back.
+
+**Savings.** One total per paycheck, divided between goals. Whatever isn't given to a goal is General savings. Money can also be moved in or out at any time. Changing the plan starts with the next paycheck.
+
+**Categories.** A purchase is an amount and a category. A category can hold money from each paycheck.
+- Purchases use the held money first. Anything over that comes out of safe to spend.
+- On payday, unused held money goes back to safe to spend, unless the category is set to keep it.
+
+**Payday.** Whatever is left, or overspent, carries into the next pay period.
+
+**Credit cards.** A purchase counts on the day it's made. Paying the card isn't entered, because it would count twice.
+
+**Rounding.** Amounts are stored as whole cents. When a bill doesn't divide evenly, the parts still add up to the exact bill.
