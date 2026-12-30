@@ -2,7 +2,7 @@ import { addDays, longDate, today } from './dates.js';
 import { changePaycheck, correctCurrent, nextPayday, PAY_EVERY } from './engine.js';
 import { plainMoney } from './money.js';
 import { commit } from './store.js';
-import { ask, dateField, form, h, moneyField, toast } from './ui.js';
+import { ask, checkBox, dateField, form, h, moneyField, toast } from './ui.js';
 
 const done = async (change, text) => {
   if (await commit(change)) toast(text);
@@ -11,7 +11,7 @@ const done = async (change, text) => {
 function nextPaycheck(budget) {
   // It has to arrive before the one after it.
   const following = addDays(budget.pay.slot, PAY_EVERY);
-  const only = h('input', { type: 'checkbox', id: 'only', checked: true });
+  const only = checkBox({ label: 'Only this one is different', checked: true });
   return h('section', {},
     h('h2', {}, 'Next paycheck'),
     form({
@@ -24,10 +24,9 @@ function nextPaycheck(budget) {
           outside: `Pick a date after today and before ${longDate(following)}`,
         }),
       ],
-      extra: [h('div', { className: 'check' }, only,
-        h('label', { htmlFor: 'only' }, 'Only this one is different'))],
+      extra: [only.node],
       submit: ([amount, date]) => done(
-        b => changePaycheck(b, { amount, date, only: only.checked }), 'Paycheck saved'),
+        b => changePaycheck(b, { amount, date, only: only.input.checked }), 'Paycheck saved'),
     }));
 }
 
@@ -47,6 +46,11 @@ function thisPeriod(budget) {
     }));
 }
 
+const categories = () => h('section', {},
+  h('h2', {}, 'Categories'),
+  h('p', { className: 'hint' }, 'Add, rename or remove them, or let one hold money from each paycheck.'),
+  h('a', { className: 'button', href: '#categories' }, 'Change categories'));
+
 const startOver = () => h('section', {},
   h('h2', {}, 'Start over'),
   h('p', { className: 'hint' }, 'Erases your budget from this device and goes back to setup.'),
@@ -62,4 +66,4 @@ const startOver = () => h('section', {},
   }, 'Erase my budget'));
 
 export const settingsScreen = budget => h('main', { className: 'settings' },
-  h('h1', {}, 'Settings'), nextPaycheck(budget), thisPeriod(budget), startOver());
+  h('h1', {}, 'Settings'), categories(), nextPaycheck(budget), thisPeriod(budget), startOver());

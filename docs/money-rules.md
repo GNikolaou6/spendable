@@ -46,6 +46,8 @@ All amounts here are made up.
 **Categories.** An expense is an amount and a category. A category can hold money from each paycheck.
 - Expenses use the held money first. Anything over that comes out of safe to spend.
 - On payday, unused held money goes back to safe to spend, unless the category is set to keep it.
+- Changing what a category holds counts right away in this pay period. Earlier ones stay as they were.
+- Removing a category gives its money back to safe to spend. Its expenses stay.
 
 **Payday.** Whatever is left, or overspent, carries into the next pay period.
 

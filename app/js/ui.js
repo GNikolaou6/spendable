@@ -70,10 +70,15 @@ export const dateField = ({ label, hint, value = '', min, max, outside }) => fie
   },
 });
 
-export const textField = ({ label, hint, value = '', placeholder = '', missing }) => field({
+export const textField = ({
+  label, hint, value = '', placeholder = '', missing, check = null,
+}) => field({
   label, hint,
   input: h('input', { type: 'text', autocomplete: 'off', maxLength: 40, placeholder, value }),
-  read: text => (text.trim() ? { value: text.trim() } : { problem: missing }),
+  read(text) {
+    const name = text.trim();
+    return name ? { value: name, problem: check?.(name) } : { problem: missing };
+  },
 });
 
 // `options` is a list of [value, name].
@@ -83,6 +88,12 @@ export const choiceField = ({ label, value, options }) => field({
     h('option', { value: id, selected: id === value }, name))),
   read: chosen => ({ value: chosen }),
 });
+
+export function checkBox({ label, checked = false }) {
+  const id = `field-${++fieldCount}`;
+  const input = h('input', { type: 'checkbox', id, checked });
+  return { input, node: h('div', { className: 'check' }, input, h('label', { htmlFor: id }, label)) };
+}
 
 // The top of a screen that opens over another one.
 export const titleBar = (title, cancel) => h('header', {},

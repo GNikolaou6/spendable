@@ -1,4 +1,5 @@
 import { billScreen, billsScreen, paymentScreen, payScreen } from './bills.js';
+import { categoriesScreen, categoryScreen } from './categories.js';
 import { today } from './dates.js';
 import { catchUp } from './engine.js';
 import { expenseScreen, extraScreen } from './entry.js';
@@ -31,6 +32,8 @@ const SCREENS = {
   move: { draw: moveScreen, typing: true },
   moved: { draw: movedScreen, typing: true, back: 'savings' },
   settings: { draw: settingsScreen, tab: 'settings' },
+  categories: { draw: categoriesScreen, tab: 'settings' },
+  category: { draw: categoryScreen, typing: true, back: 'categories' },
 };
 const TABS = { home: 'Home', bills: 'Bills', savings: 'Savings', settings: 'Settings' };
 

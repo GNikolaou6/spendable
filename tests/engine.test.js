@@ -302,6 +302,20 @@ test('Changing how much is held leaves closed pay periods alone', () => {
   same([s.held[0].kept, s.held[0].hold], [$(80), $(10)]);
 });
 
+test('Removing a category gives its money back and keeps its expenses', () => {
+  const b = e.catchUp(spend(hold(budget(), 'health', 80, true), '2027-01-02', 30, 'health'), '2027-01-08');
+  const gone = e.saveItem(b, 'categories', { ...b.categories[0], removed: true });
+  const s = e.summary(gone, '2027-01-08');
+  same([s.safe, s.held.length, e.activity(gone).length], [$(500 - 30 + 1800), 0, 1]);
+  same(safe(gone, '2027-01-22'), $(500 - 30 + 3600));
+  same(e.saveItem(gone, 'categories', { ...b.categories[0], removed: false }).categories[0].removed, false);
+});
+
+test('Holding money after spending covers what was already spent this pay period', () => {
+  const b = spend(budget(), '2027-01-02', 30, 'health');
+  same([safe(b, '2027-01-02'), safe(hold(b, 'health', 80), '2027-01-02')], [$(470), $(420)]);
+});
+
 // ---------- Savings ----------
 
 test('Savings are divided between goals and the rest is general', () => {

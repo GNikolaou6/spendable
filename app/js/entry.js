@@ -1,10 +1,10 @@
 // Adding or changing one expense, or one amount of extra money.
 
 import { longDate, today } from './dates.js';
-import { removeItem, saveItem } from './engine.js';
+import { removeItem, saveItem, summary } from './engine.js';
 import { money, plainMoney } from './money.js';
 import { leave } from './route.js';
-import { commit } from './store.js';
+import { commit, current } from './store.js';
 import { dateField, h, moneyField, titleBar, toast } from './ui.js';
 
 const put = (list, item) => commit(b => saveItem(b, list, item));
@@ -65,6 +65,10 @@ function layout({ title, fields, middle, list, item, save }) {
     }, 'Delete'));
 }
 
+// What's left in a category that holds money, or null.
+const leftIn = (budget, category) =>
+  summary(budget, today()).held.find(x => x.category === category)?.left ?? null;
+
 export function expenseScreen(budget, id) {
   const item = budget.purchases.find(p => p.id === id);
   const fields = [amountField(item), dayField(budget, item)];
@@ -82,13 +86,19 @@ export function expenseScreen(budget, id) {
     const next = { id: item?.id ?? crypto.randomUUID(), date, amount, category };
     const { name } = categories.find(c => c.id === category);
     if (item) change('purchases', next);
-    else add('purchases', next, `${money(amount)} added to ${name}`);
+    else {
+      // Held money can cover the expense without moving safe to spend, so say what's left.
+      const left = leftIn(saveItem(current(), 'purchases', next), category);
+      add('purchases', next, `${money(amount)} added to ${name}${left === null ? '' : `. ${money(left)} left`}`);
+    }
     return true;
   };
 
   // A new expense is saved by tapping its category. When changing one, the category is
   // only picked, because something else may need changing too.
   const middle = once => {
+    const { held } = summary(budget, today());
+    const left = new Map(held.map(x => [x.category, x.left]));
     const buttons = categories.map(c => h('button', {
       type: 'button',
       ...(item && { 'aria-pressed': String(c.id === category) }),
@@ -105,7 +115,7 @@ export function expenseScreen(budget, id) {
         category = c.id;
         buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(categories[i] === c)));
       },
-    }, c.name));
+    }, c.name, left.has(c.id) && h('small', {}, `${money(left.get(c.id))} left`)));
     return h('fieldset', {},
       h('legend', {}, item ? 'Category' : 'Tap a category to save'),
       h('div', { className: 'choices' }, buttons));

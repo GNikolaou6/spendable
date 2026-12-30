@@ -93,6 +93,7 @@ fieldset { margin: 0; padding: 0; border: 0; }
 legend { margin-bottom: 8px; padding: 0; font-weight: 500; }
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .choices button { min-height: 56px; overflow-wrap: anywhere; }
+.choices small { display: block; color: var(--quiet); font-size: 14px; font-weight: 400; }
 .choices [aria-pressed='true'] { border-color: var(--blue-text); background: #17304d; }
 .expenses .buttons, .savings .buttons { margin: 0; }
 .days { display: grid; gap: 20px; }
@@ -113,7 +114,7 @@ li span:first-child { min-width: 0; overflow-wrap: anywhere; }
 
 /* Bills */
 
-.bills, .savings { display: flex; flex-direction: column; gap: 24px; }
+.bills, .savings, .categories { display: flex; flex-direction: column; gap: 24px; }
 .row { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .row small { color: var(--quiet); font-size: 14px; }
 .row small.due { color: var(--blue-text); }
