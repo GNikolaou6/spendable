@@ -80,6 +80,23 @@ export function catchUp(budget, today) {
   return periods === budget.periods ? budget : { ...budget, pay, periods };
 }
 
+// Changes the next paycheck. With `only`, the ones after it stay as they were.
+export function changePaycheck(budget, { amount, date, only }) {
+  const { pay } = budget;
+  return {
+    ...budget,
+    pay: only
+      ? { ...pay, date: date === pay.slot ? null : date, once: amount === pay.amount ? null : amount }
+      : { amount, slot: date, date: null, once: null },
+  };
+}
+
+// Corrects the money that started the current pay period.
+export const correctCurrent = (budget, amount) => ({
+  ...budget,
+  periods: budget.periods.map(p => (p === last(budget.periods) ? { ...p, amount } : p)),
+});
+
 // Start dates of the pay periods, real ones first, then expected ones up to `until`.
 function paydays(budget, until) {
   const dates = budget.periods.map(p => p.date);

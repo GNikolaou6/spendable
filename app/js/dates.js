@@ -24,6 +24,10 @@ export const addDays = (date, days) => fromDayNumber(dayNumber(date) + days);
 
 export const daysBetween = (from, to) => dayNumber(to) - dayNumber(from);
 
+// 'Friday, Jan 8'
+export const longDate = date => new Date(dayNumber(date) * 86400000)
+  .toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
+
 // `day` is the day of the month to aim for. A bill due on the 31st falls on the
 // last day of shorter months and returns to the 31st afterwards.
 export function addMonths(date, months, day = parts(date)[2]) {

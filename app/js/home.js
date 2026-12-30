@@ -1,0 +1,23 @@
+// Just the number.
+
+import { longDate, today } from './dates.js';
+import { summary } from './engine.js';
+import { wholeDollars } from './money.js';
+import { h } from './ui.js';
+
+export function homeScreen(budget) {
+  const { safe, end, days, perDay } = summary(budget, today());
+  const over = safe < 0;
+  // Going over is rounded up, so it never looks smaller than it is.
+  const number = wholeDollars(over ? -Math.floor(safe / 100) * 100 : safe);
+  const note = safe <= 0 ? 'Nothing left to spend until payday'
+    : days === 1 ? 'Payday is tomorrow'
+      : perDay < 100 ? 'Less than $1 a day'
+        : `About ${wholeDollars(perDay)} a day`;
+
+  return h('main', { className: 'home' },
+    h('h1', { className: 'label' }, over ? 'Over by' : 'Safe to spend'),
+    h('p', { className: `number${over ? ' over' : ''}${number.length > 6 ? ' long' : ''}` }, number),
+    h('p', { className: 'label' }, `until ${longDate(end)}`),
+    h('p', { className: 'note' }, note));
+}

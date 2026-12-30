@@ -97,6 +97,23 @@ test('Changing the usual paycheck leaves earlier ones alone', () => {
   same(raised.periods.map(p => p.amount), [500, 1800, 2000].map($));
 });
 
+test('The next paycheck can change once, or from then on', () => {
+  const change = { amount: $(1500), date: '2027-01-07' };
+  const list = b => e.catchUp(b, '2027-01-22').periods.slice(1).map(p => [p.date, p.amount]);
+  same(list(e.changePaycheck(budget(), { ...change, only: true })),
+    [['2027-01-07', $(1500)], ['2027-01-22', $(1800)]]);
+  same(list(e.changePaycheck(budget(), { ...change, only: false })),
+    [['2027-01-07', $(1500)], ['2027-01-21', $(1500)]]);
+  const back = e.changePaycheck(e.changePaycheck(budget(), { ...change, only: true }),
+    { amount: $(1800), date: '2027-01-08', only: true });
+  same(back.pay, budget().pay);
+});
+
+test('Correcting this pay period changes the number by the difference', () => {
+  const b = e.catchUp(budget(), '2027-01-08');
+  same(safe(e.correctCurrent(b, $(1750)), '2027-01-08'), safe(b, '2027-01-08') - $(50));
+});
+
 // ---------- Bills ----------
 
 test('A bill is split across the paychecks before it is due', () => {
