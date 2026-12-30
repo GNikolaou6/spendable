@@ -20,6 +20,9 @@
 //               a goal, or General savings when `goal` is null. Moving between two goals
 //               makes two parts with the same `move`. `outside` never touched safe to
 //               spend, such as interest.
+//   backedUp    when a backup was last saved, if ever
+//
+// When this changes, the checks in backup.js have to change too.
 
 import { addDays, addMonths, daysBetween } from './dates.js';
 

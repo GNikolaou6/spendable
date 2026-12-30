@@ -2,6 +2,7 @@
 
 import { addDays, today } from './dates.js';
 import { PAY_EVERY, startBudget } from './engine.js';
+import { restoreButton } from './files.js';
 import { commit } from './store.js';
 import { dateField, form, h, moneyField, toast } from './ui.js';
 
@@ -47,5 +48,7 @@ export function setupScreen() {
         return commit(budget => budget ?? start);
       },
     }),
-    h('p', { className: 'hint center' }, 'Everything stays on this device.'));
+    h('p', { className: 'hint center' }, 'Everything stays on this device.'),
+    h('div', { className: 'center' }, h('p', { className: 'hint' }, 'Already use Spendable somewhere else?'),
+      restoreButton('plain')));
 }

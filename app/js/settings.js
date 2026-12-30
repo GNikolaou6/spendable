@@ -1,5 +1,6 @@
-import { addDays, longDate, today } from './dates.js';
+import { addDays, longDate, shortDate, today } from './dates.js';
 import { changePaycheck, correctCurrent, nextPayday, PAY_EVERY } from './engine.js';
+import { restoreButton, saveBackup } from './files.js';
 import { plainMoney } from './money.js';
 import { commit } from './store.js';
 import { ask, checkBox, dateField, form, h, moneyField, toast } from './ui.js';
@@ -51,6 +52,14 @@ const categories = () => h('section', {},
   h('p', { className: 'hint' }, 'Add, rename or remove them, or let one hold money from each paycheck.'),
   h('a', { className: 'button', href: '#categories' }, 'Change categories'));
 
+const backup = budget => h('section', {},
+  h('h2', {}, 'Backup'),
+  h('p', { className: 'hint' }, 'Your budget is only on this device. Save it to a file to keep it safe or to move it to another device. Anyone with the file can read it, so keep it private.'),
+  h('p', { className: 'hint' }, budget.backedUp
+    ? `Last saved ${shortDate(budget.backedUp, today())}.` : 'You haven’t saved one yet.'),
+  h('button', { type: 'button', className: 'main', onclick: saveBackup }, 'Save a backup'),
+  restoreButton());
+
 const startOver = () => h('section', {},
   h('h2', {}, 'Start over'),
   h('p', { className: 'hint' }, 'Erases your budget from this device and goes back to setup.'),
@@ -59,11 +68,11 @@ const startOver = () => h('section', {},
     async onclick() {
       const sure = await ask({
         title: 'Erase your budget?', yes: 'Erase it', no: 'Keep it',
-        text: 'Everything you entered on this device will be gone. This can’t be undone.',
+        text: 'Everything you entered on this device will be gone. Without a backup, you can’t get it back.',
       });
       if (sure) commit(() => null);
     },
   }, 'Erase my budget'));
 
 export const settingsScreen = budget => h('main', { className: 'settings' },
-  h('h1', {}, 'Settings'), categories(), nextPaycheck(budget), thisPeriod(budget), startOver());
+  h('h1', {}, 'Settings'), categories(), nextPaycheck(budget), thisPeriod(budget), backup(budget), startOver());
