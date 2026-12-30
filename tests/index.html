@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Spendable checks</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; background: #0d1014; color: #eef1f5; margin: 24px; }
+  li { margin: 4px 0; }
+  .fail { color: #ff9a9a; }
+</style>
+<h1 id="total">Running…</h1>
+<ul id="list"></ul>
+<script type="module">
+  import { runAll } from './check.js';
+  import './engine.test.js';
+  const results = runAll();
+  const passed = results.filter(r => !r.error).length;
+  document.querySelector('#total').textContent = `${passed} of ${results.length} passed`;
+  for (const r of results) {
+    const li = document.createElement('li');
+    li.textContent = r.error ? `FAIL ${r.name}: ${r.error}` : r.name;
+    if (r.error) li.className = 'fail';
+    document.querySelector('#list').append(li);
+  }
+</script>
+</html>

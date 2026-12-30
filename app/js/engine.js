@@ -1,0 +1,270 @@
+// Every money rule in the app, explained in docs/money-rules.md.
+// Nothing here touches the screen or storage: each function takes a budget and
+// returns an answer or a new budget. Amounts are whole cents.
+//
+// The budget:
+//   pay         { amount, slot, date, once }  the next paycheck. `slot` is its regular
+//               date; `date` and `once` are a different date or amount for this one only.
+//   periods     [{ id, date, amount, saving, split, holds }]  one per paycheck that has
+//               arrived, oldest first. `holds` is filled in when the period closes, so
+//               later changes to a category can't rewrite the past.
+//   extras      [{ id, date, amount }]
+//   purchases   [{ id, date, amount, category }]
+//   categories  [{ id, name, hold, keep, removed }]
+//   bills       [{ id, name, amount, repeat, day, next, from }]  `next` is the earliest
+//               date not paid yet; paychecks from `from` until then share it.
+//   payments    [{ id, bill, name, amount, due, from, paid, skipped }]
+//   savings     { opening, perPaycheck }
+//   goals       [{ id, name, target, start, perPaycheck, removed }]
+//   moves       [{ id, date, amount, goal, outside }]  money into (+) or out of (−)
+//               savings. `outside` never touched safe to spend, such as interest.
+
+import { addDays, addMonths, daysBetween } from './dates.js';
+
+export const PAY_EVERY = 14;
+export const REMIND_DAYS = 3;
+
+export const REPEATS = {
+  once: null,
+  week: { days: 7 },
+  twoWeeks: { days: 14 },
+  month: { months: 1 },
+  threeMonths: { months: 3 },
+  sixMonths: { months: 6 },
+  year: { months: 12 },
+};
+
+const sum = (list, pick) => list.reduce((total, item) => total + pick(item), 0);
+const last = list => list[list.length - 1];
+
+// ---------- Paydays ----------
+
+export const nextPayday = budget => budget.pay.date ?? budget.pay.slot;
+
+export function startBudget({ today, onHand, payAmount, payday, categories = [] }) {
+  return {
+    pay: { amount: payAmount, slot: payday, date: null, once: null },
+    periods: [{ id: 'start', date: today, amount: onHand, saving: 0, split: {}, holds: null }],
+    extras: [],
+    purchases: [],
+    categories,
+    bills: [],
+    payments: [],
+    savings: { opening: 0, perPaycheck: 0 },
+    goals: [],
+    moves: [],
+  };
+}
+
+const holdsNow = budget => Object.fromEntries(
+  budget.categories.filter(c => !c.removed && c.hold > 0)
+    .map(c => [c.id, { hold: c.hold, keep: Boolean(c.keep) }]));
+
+// Adds every paycheck that has arrived since the app was last open. Running it
+// twice changes nothing.
+export function catchUp(budget, today) {
+  let { pay, periods } = budget;
+  while ((pay.date ?? pay.slot) <= today) {
+    const closing = { ...last(periods), holds: holdsNow(budget) };
+    const goals = budget.goals.filter(g => !g.removed && g.perPaycheck > 0);
+    periods = [...periods.slice(0, -1), closing, {
+      id: `pay-${pay.slot}`,
+      date: pay.date ?? pay.slot,
+      amount: pay.once ?? pay.amount,
+      saving: budget.savings.perPaycheck,
+      split: Object.fromEntries(goals.map(g => [g.id, g.perPaycheck])),
+      holds: null,
+    }];
+    pay = { ...pay, slot: addDays(pay.slot, PAY_EVERY), date: null, once: null };
+  }
+  return periods === budget.periods ? budget : { ...budget, pay, periods };
+}
+
+// Start dates of the pay periods, real ones first, then expected ones up to `until`.
+function paydays(budget, until) {
+  const dates = budget.periods.map(p => p.date);
+  for (let date = nextPayday(budget), slot = budget.pay.slot; date < until;) {
+    dates.push(date);
+    slot = addDays(slot, PAY_EVERY);
+    date = slot;
+  }
+  return dates;
+}
+
+// ---------- Bills ----------
+
+export function dueAfter(bill, due) {
+  const step = REPEATS[bill.repeat];
+  if (!step) return null;
+  return step.days ? addDays(due, step.days) : addMonths(due, step.months, bill.day);
+}
+
+export const newBill = (budget, { id, name, amount, repeat, next }) => ({
+  id, name, amount, repeat, next,
+  day: Number(next.slice(8)),
+  from: last(budget.periods).date,
+});
+
+// The part of one bill taken from each paycheck: [{ date, amount }]. The parts
+// always add up to the exact amount.
+export function shares(budget, { amount, from, due, paid = null }) {
+  const reached = date => date < due && (!paid || date <= paid);
+  const known = paydays(budget, due);
+  let dates = known.filter(date => date >= from && reached(date));
+  if (!dates.length) dates = [last(known.filter(reached)) ?? known[0]];
+  return dates.map((date, i) => ({
+    date,
+    amount: Math.floor(amount * (i + 1) / dates.length) - Math.floor(amount * i / dates.length),
+  }));
+}
+
+// Unpaid due dates of a bill whose money starts being set aside before `until`.
+function unpaid(bill, until) {
+  const list = [];
+  for (let { from, next: due } = bill; due && from < until; from = due, due = dueAfter(bill, due)) {
+    list.push({ bill: bill.id, name: bill.name, amount: bill.amount, from, due });
+  }
+  return list;
+}
+
+const unpaidShares = budget => budget.bills
+  .flatMap(bill => unpaid(bill, nextPayday(budget)))
+  .flatMap(item => shares(budget, item));
+
+const billShares = budget => [
+  ...budget.payments.flatMap(item => shares(budget, item)), ...unpaidShares(budget)];
+
+// Everything set aside so far for bills that aren't paid yet.
+export const setAside = budget =>
+  sum(unpaidShares(budget).filter(s => s.date <= last(budget.periods).date), s => s.amount);
+
+// Marks the earliest unpaid date as paid. A skipped bill counts as nothing.
+export function settleBill(budget, billId, { paid, amount, skipped = false }) {
+  const bill = budget.bills.find(b => b.id === billId);
+  const payment = {
+    id: `${bill.id}:${bill.next}`, bill: bill.id, name: bill.name,
+    amount: skipped ? 0 : amount ?? bill.amount,
+    due: bill.next, from: bill.from, paid, skipped,
+  };
+  const next = dueAfter(bill, bill.next);
+  return {
+    ...budget,
+    payments: [...budget.payments.filter(p => p.id !== payment.id), payment],
+    bills: next
+      ? budget.bills.map(b => (b === bill ? { ...bill, from: bill.next, next } : b))
+      : budget.bills.filter(b => b !== bill),
+  };
+}
+
+// What to show for each bill, earliest first.
+export function billList(budget, today) {
+  const current = last(budget.periods).date;
+  return budget.bills.map(bill => {
+    const parts = shares(budget, { amount: bill.amount, from: bill.from, due: bill.next });
+    const days = daysBetween(today, bill.next);
+    return {
+      id: bill.id, name: bill.name, amount: bill.amount, repeat: bill.repeat,
+      due: bill.next, days,
+      setAside: sum(parts.filter(p => p.date <= current), p => p.amount),
+      status: days < 0 ? 'late' : days <= REMIND_DAYS ? 'due' : 'ahead',
+    };
+  }).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : a.name.localeCompare(b.name)));
+}
+
+// ---------- Safe to spend ----------
+
+// One entry per pay period, oldest first. The last one is the current period.
+export function periodResults(budget) {
+  const byPayday = billShares(budget);
+  const names = new Map(budget.categories.map(c => [c.id, c.name]));
+  let carried = 0;
+  let pots = {};
+
+  return budget.periods.map((period, i) => {
+    const end = budget.periods[i + 1]?.date ?? nextPayday(budget);
+    const isLast = i === budget.periods.length - 1;
+    // The current period stays open until the next paycheck is added.
+    const inside = item => item.date >= period.date && (isLast || item.date < end);
+
+    const spentBy = {};
+    for (const p of budget.purchases.filter(inside)) {
+      spentBy[p.category] = (spentBy[p.category] ?? 0) + p.amount;
+    }
+    const spent = sum(Object.values(spentBy), amount => amount);
+
+    const holds = period.holds ?? holdsNow(budget);
+    const held = [...new Set([...Object.keys(holds), ...Object.keys(pots)])].map(id => {
+      const hold = holds[id]?.hold ?? 0;
+      const available = hold + (pots[id] ?? 0);
+      const used = Math.min(available, spentBy[id] ?? 0);
+      return {
+        category: id, name: names.get(id), hold, kept: pots[id] ?? 0,
+        spent: spentBy[id] ?? 0, left: available - used, keep: holds[id]?.keep ?? false,
+      };
+    });
+
+    const extra = sum(budget.extras.filter(inside), e => e.amount);
+    const bills = sum(byPayday.filter(s => s.date === period.date), s => s.amount);
+    const moved = sum(budget.moves.filter(m => !m.outside && inside(m)), m => m.amount);
+    const saving = period.saving + moved;
+    const covered = sum(held, h => Math.min(h.spent, h.hold + h.kept));
+    const holding = sum(held, h => h.hold);
+    // Money kept in a category that no longer holds any goes back to safe to spend.
+    const released = isLast
+      ? sum(held.filter(h => h.kept && !(h.category in holds)), h => h.left) : 0;
+
+    const safe = carried + period.amount + extra - bills - saving - holding
+      - (spent - covered) + released;
+
+    const result = {
+      date: period.date, end, carried, paycheck: period.amount, extra, bills, saving,
+      held: held.filter(h => h.category in holds), holding,
+      otherSpending: spent - covered, released, spent, safe,
+    };
+
+    pots = {};
+    let returned = 0;
+    for (const h of held) {
+      if (h.keep) pots[h.category] = h.left;
+      else returned += h.left;
+    }
+    carried = safe + returned;
+    return result;
+  });
+}
+
+export function summary(budget, today) {
+  const now = last(periodResults(budget));
+  const days = Math.max(1, daysBetween(today, now.end));
+  const bills = billList(budget, today);
+  return {
+    ...now,
+    days,
+    perDay: Math.max(0, Math.floor(now.safe / days)),
+    nextBill: bills[0] ?? null,
+    reminders: bills.filter(b => b.status !== 'ahead'),
+  };
+}
+
+// ---------- Savings ----------
+
+export function savingsSummary(budget) {
+  const total = budget.savings.opening
+    + sum(budget.periods, p => p.saving) + sum(budget.moves, m => m.amount);
+  const goals = budget.goals.filter(g => !g.removed).map(g => {
+    const saved = g.start
+      + sum(budget.periods, p => p.split[g.id] ?? 0)
+      + sum(budget.moves.filter(m => m.goal === g.id), m => m.amount);
+    return {
+      id: g.id, name: g.name, target: g.target, perPaycheck: g.perPaycheck, saved,
+      progress: g.target ? Math.min(1, Math.max(0, saved / g.target)) : null,
+    };
+  });
+  const active = budget.goals.filter(g => !g.removed);
+  return {
+    total,
+    goals,
+    general: total - sum(goals, g => g.saved),
+    generalPerPaycheck: budget.savings.perPaycheck - sum(active, g => g.perPaycheck),
+  };
+}
