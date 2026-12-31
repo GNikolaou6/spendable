@@ -23,6 +23,7 @@ const FILES = [
   'icons/icon.svg',
   'icons/savings.svg',
   'icons/settings.svg',
+  'icons/wealth.svg',
   'js/app.js',
   'js/backup.js',
   'js/bills.js',
@@ -42,6 +43,7 @@ const FILES = [
   'js/start.js',
   'js/store.js',
   'js/ui.js',
+  'js/wealth.js',
   'manifest.webmanifest',
   'styles.css',
 ];

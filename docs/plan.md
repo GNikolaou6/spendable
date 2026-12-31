@@ -15,15 +15,14 @@ Each line is one issue and one pull request.
 
 ## Later, one at a time
 
-- Monthly history and charts
+- Monthly spending history and charts
 - PIN or fingerprint
 - Sync between phone and computer
 - Bills in the phone's calendar
-- Account balances
 
 ## Design
 
 - Dark and minimal, with one blue color.
 - The home screen shows the number first: safe to spend, the next payday, about how much that is per day, the next bill, and one button to add an expense.
-- Four tabs: Home, Bills, Savings, Settings.
+- Five tabs: Home, Bills, Savings, Wealth, Settings.
 - Adding an expense should take under ten seconds.

@@ -43,6 +43,12 @@ All amounts here are made up.
 - Matching an account to the bank adds or removes the difference, such as interest, in General savings. Safe to spend stays the same.
 - Removing an account stops counting its money. Removing a goal moves its money to General savings.
 
+**Wealth.** Once a month, enter what every account holds: bank, retirement, investing and anything else. The total is everything you own minus everything you owe. Savings accounts are included by themselves.
+- Each month is compared with the last one that was filled in. The percentage is the change divided by that month's total. There's none if that total was zero or below.
+- An account that only one of the two months counts changes the total too. The app says when that happens.
+- Removing an account keeps it in the months it was part of.
+- Nothing here changes savings or safe to spend.
+
 **Categories.** An expense is an amount and a category. A category can hold money from each paycheck.
 - Expenses use the held money first. Anything over that comes out of safe to spend.
 - On payday, unused held money goes back to safe to spend, unless the category is set to keep it.

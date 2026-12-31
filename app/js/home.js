@@ -6,6 +6,7 @@ import { summary } from './engine.js';
 import { wholeDollars } from './money.js';
 import { updateCard } from './offline.js';
 import { h } from './ui.js';
+import { wealthCard } from './wealth.js';
 
 export function homeScreen(budget) {
   const { safe, end, days, perDay } = summary(budget, today());
@@ -19,7 +20,7 @@ export function homeScreen(budget) {
         : `About ${wholeDollars(perDay)} a day`;
 
   return h('main', { className: 'home' },
-    updateCard(), reminders,
+    updateCard(), reminders, wealthCard(budget),
     h('div', { className: 'middle' },
       h('h1', { className: 'label' }, over ? 'Over by' : 'Safe to spend'),
       h('p', { className: `number${over ? ' over' : ''}${number.length > 6 ? ' long' : ''}` }, number),

@@ -114,7 +114,7 @@ li span:first-child { min-width: 0; overflow-wrap: anywhere; }
 
 /* Bills */
 
-.bills, .savings, .categories { display: flex; flex-direction: column; gap: 24px; }
+.bills, .savings, .wealth, .categories { display: flex; flex-direction: column; gap: 24px; }
 .row { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .row small { color: var(--quiet); font-size: 14px; }
 .row small.due { color: var(--blue-text); }
@@ -153,6 +153,11 @@ progress {
 progress::-webkit-progress-bar { background: var(--line); }
 progress::-webkit-progress-value { background: var(--blue-text); }
 progress::-moz-progress-bar { background: var(--blue-text); }
+
+/* Wealth */
+
+.total { font-size: clamp(36px, 12vw, 52px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.2; }
+.wealth .hint { margin-top: 8px; }
 
 [hidden] { display: none !important; }
 
@@ -209,7 +214,7 @@ nav {
   bottom: 0;
   display: flex;
   justify-content: space-around;
-  padding: 6px 12px calc(6px + env(safe-area-inset-bottom));
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: var(--page);
 }
@@ -217,8 +222,9 @@ nav a {
   display: grid;
   justify-items: center;
   gap: 2px;
-  min-width: 72px;
-  padding: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
   border-radius: 12px;
   color: var(--quiet);
   font-size: 13px;
@@ -229,6 +235,7 @@ nav a[aria-current] { color: var(--blue-text); }
 .icon.home { mask: url('icons/home.svg') center / contain no-repeat; }
 .icon.bills { mask: url('icons/bills.svg') center / contain no-repeat; }
 .icon.savings { mask: url('icons/savings.svg') center / contain no-repeat; }
+.icon.wealth { mask: url('icons/wealth.svg') center / contain no-repeat; }
 .icon.settings { mask: url('icons/settings.svg') center / contain no-repeat; }
 
 /* Messages */
