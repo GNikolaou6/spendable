@@ -68,4 +68,6 @@ All amounts here are made up.
 
 **Backups.** Home asks for the first one a week after setup, then from the last day of each month until one is saved. If that month's balances are still being asked for, they come first so the backup includes them.
 
-**Rounding.** Amounts are stored as whole cents. When a bill doesn't divide evenly, the parts still add up to the exact bill.
+**Currency.** A budget is in US dollars or Colombian pesos. Changing it in Settings multiplies or divides every amount by the rate you enter. The rate isn't looked up or kept.
+
+**Rounding.** Amounts are stored as whole cents, or as whole pesos. When a bill doesn't divide evenly, the parts still add up to the exact bill.

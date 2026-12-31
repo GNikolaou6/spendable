@@ -2,7 +2,7 @@
 
 A small budgeting app that answers one question: **how much can I safely spend until payday?**
 
-It's in English and Latin American Spanish. It runs in the browser, works offline, and can be installed on a phone or computer. There is no account and no server. Your budget is saved only on the device you use, never in this project.
+It's in English and Latin American Spanish, for US dollars or Colombian pesos. It runs in the browser, works offline, and can be installed on a phone or computer. There is no account and no server. Your budget is saved only on the device you use, never in this project.
 
 ## How it works
 

@@ -5,6 +5,7 @@ import { defaultCategories } from './defaults.js';
 import { PAY_EVERY, startBudget } from './engine.js';
 import { restoreButton } from './files.js';
 import { language, LANGUAGES, setLanguage, t } from './language.js';
+import { CURRENCIES, useCurrency } from './money.js';
 import { installFirst } from './offline.js';
 import { commit } from './store.js';
 import { choiceField, dateField, form, h, moneyField, toast } from './ui.js';
@@ -57,7 +58,18 @@ export const languageScreen = picked => h('main', { className: 'setup' },
     },
   }, name)));
 
-export function setupScreen() {
+export function setupScreen(currency = 'USD') {
+  useCurrency(currency);
+  const amounts = choiceField({
+    label: t`Currency`, value: currency,
+    options: Object.entries(CURRENCIES).map(([id, { name }]) => [id, name]),
+  });
+  // Amounts are typed differently, so the fields start over.
+  amounts.input.addEventListener('change', () => {
+    const again = setupScreen(amounts.input.value);
+    screen.replaceWith(again);
+    again.querySelector('select').focus();
+  });
   const [other, otherName] = LANGUAGES.find(([id]) => id !== language);
   const how = choiceField({
     label: t`How you’re paid`, value: 'regular',
@@ -68,14 +80,14 @@ export function setupScreen() {
       button: t`Show my number`,
       fields: [...paycheckFields(), onHandField(t`What you have until then`)],
       submit: ([payAmount, payday, onHand]) =>
-        (arrived(payday) ? null : begin({ onHand, payAmount, payday })),
+        (arrived(payday) ? null : begin({ currency, onHand, payAmount, payday })),
     }),
     varies: form({
       button: t`Show my number`,
       fields: [onHandField(t`What you have now`)],
       extra: [h('p', { className: 'hint' },
         t`You’ll add income when you get it. Your number will leave room for the next 30 days of bills.`)],
-      submit: ([onHand]) => begin({ onHand }),
+      submit: ([onHand]) => begin({ currency, onHand }),
     }),
   };
   const show = () => {
@@ -84,13 +96,14 @@ export function setupScreen() {
   how.input.addEventListener('change', show);
   show();
 
-  return h('main', { className: 'setup' },
+  const screen = h('main', { className: 'setup' },
     h('header', {}, h('h1', {}, t`Let’s find your number`),
       h('button', { type: 'button', className: 'plain', lang: other, onclick: () => setLanguage(other) }, otherName)),
     h('p', { className: 'lead' }, t`A few answers show what’s safe to spend.`),
     installFirst(),
-    how.node, forms.regular, forms.varies,
+    amounts.node, how.node, forms.regular, forms.varies,
     h('p', { className: 'hint center' }, t`Everything stays on this device.`),
     h('div', { className: 'center' }, h('p', { className: 'hint' }, t`Already use Spendable somewhere else?`),
       restoreButton('plain')));
+  return screen;
 }

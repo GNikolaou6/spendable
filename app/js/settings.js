@@ -1,10 +1,10 @@
 import { addDays, longDate, shortDate, today } from './dates.js';
 import {
-  changePaycheck, correctCurrent, makeRegular, makeVarying, nextPayday, PAY_EVERY, startedWithMoney,
+  changeCurrency, changePaycheck, correctCurrent, makeRegular, makeVarying, nextPayday, PAY_EVERY, startedWithMoney,
 } from './engine.js';
 import { restoreButton, saveBackup } from './files.js';
 import { language, LANGUAGES, setLanguage, t } from './language.js';
-import { plainMoney } from './money.js';
+import { CURRENCIES, currencyNow, money, plainMoney } from './money.js';
 import { installSection, updateCard } from './offline.js';
 import { arrived, paycheckFields } from './setup.js';
 import { commit, current } from './store.js';
@@ -92,6 +92,31 @@ function languages() {
   return h('section', {}, field.node);
 }
 
+const HIGHEST_RATE = 9999;
+
+function currencies() {
+  const now = currencyNow();
+  const next = now === 'USD' ? 'COP' : 'USD';
+  return h('section', {},
+    h('h2', {}, t`Currency`),
+    h('p', { className: 'hint' }, now === 'USD' ? t`Your amounts are in US dollars.` : t`Your amounts are in Colombian pesos.`),
+    form({
+      button: next === 'COP' ? t`Change to Colombian pesos` : t`Change to US dollars`,
+      fields: [moneyField({
+        label: t`Pesos for 1 US dollar`, currency: 'COP', positive: true, placeholder: '',
+        hint: t`Look up today’s rate. To keep the same numbers, enter 1.`,
+        check: rate => (rate > HIGHEST_RATE ? t`Enter a rate from 1 to ${plainMoney(HIGHEST_RATE, 'COP')}` : null),
+      })],
+      async submit([rate]) {
+        const sure = await ask({
+          title: t`Change currency?`, yes: t`Change it`, no: t`Cancel`,
+          text: t`Every amount in the app will change. At this rate, ${money(10000, 'USD')} in dollars is ${money(100 * rate, 'COP')} in pesos.`,
+        });
+        if (sure) switchTo(b => changeCurrency(b, next, rate), next === 'COP' ? t`Amounts are now in pesos` : t`Amounts are now in dollars`);
+      },
+    }));
+}
+
 const categories = () => h('section', {},
   h('h2', {}, t`Categories`),
   h('p', { className: 'hint' }, t`Add, rename or remove them, or let one hold money.`),
@@ -123,4 +148,4 @@ export const settingsScreen = budget => h('main', { className: 'settings' },
   h('h1', {}, t`Settings`), updateCard(), categories(),
   ...(budget.pay.varies ? [thisPeriod(budget), regularPaychecks()]
     : [nextPaycheck(budget), thisPeriod(budget), incomeVaries()]),
-  languages(), installSection(), backup(budget), startOver());
+  languages(), currencies(), installSection(), backup(budget), startOver());

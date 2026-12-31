@@ -4,9 +4,11 @@
 import { isDate } from './dates.js';
 import { KINDS, nextPayday, REPEATS, upgrade } from './engine.js';
 import { t } from './language.js';
+import { CURRENCIES } from './money.js';
 
 // 1 had one savings total instead of accounts. 2 had no wealth. 3 had only regular paychecks.
-const VERSION = 4;
+// 4 had only dollars.
+const VERSION = 5;
 
 export const makeBackup = (budget, saved) =>
   JSON.stringify({ app: 'spendable', version: VERSION, saved, budget }, null, 1);
@@ -19,7 +21,8 @@ const maybe = ok => v => v == null || ok(v);
 const flag = maybe(v => typeof v === 'boolean');
 const id = v => typeof v === 'string' && /^[a-z0-9][\w:.-]{0,99}$/i.test(v);
 const name = v => typeof v === 'string' && v.trim() !== '' && v.length <= 100;
-const signed = v => Number.isSafeInteger(v) && Math.abs(v) < 1e12;
+const signed = v => Number.isSafeInteger(v) && Math.abs(v) < 1e15;
+// Or pesos.
 const cents = v => signed(v) && v >= 0;
 const date = v => isDate(v) && v >= '2000-01-01' && v <= '2100-12-31';
 const repeat = v => typeof v === 'string' && Object.hasOwn(REPEATS, v);
@@ -30,6 +33,7 @@ const list = shape => v => Array.isArray(v) && v.every(fits({ id, ...shape }))
   && new Set(v.map(item => item.id)).size === v.length;
 
 const looksRight = fits({
+  currency: maybe(v => typeof v === 'string' && Object.hasOwn(CURRENCIES, v)),
   pay: fits({ amount: cents, slot: date, date: maybe(date), once: maybe(cents), varies: flag }),
   periods: list({
     date, amount: cents, saving: byId(cents), split: byId(cents),
@@ -95,7 +99,7 @@ export function readBackup(text) {
     return { problem: t`That backup is from a newer version. Reload this page, then try again.` };
   }
   const budget = upgraded(file);
-  if (![1, 2, 3, VERSION].includes(file.version) || !date(file.saved) || !looksRight(budget) || !fitsTogether(budget)) {
+  if (![1, 2, 3, 4, VERSION].includes(file.version) || !date(file.saved) || !looksRight(budget) || !fitsTogether(budget)) {
     return { problem: t`That backup is damaged. Nothing was changed.` };
   }
   return { budget, saved: file.saved };

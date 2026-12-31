@@ -77,6 +77,31 @@ test('A backup from before income could vary restores exactly', () => {
   same(readBackup(text(f => { f.version = 3; })).budget, full());
 });
 
+test('A backup keeps its currency, and one from before there was a choice is in dollars', () => {
+  const pesos = e.changeCurrency(full(), 'COP', 4012);
+  same(readBackup(makeBackup(pesos, DAY)).budget, pesos);
+  const { currency, ...before } = full();
+  const old = readBackup(text(f => { f.version = 4; f.budget = before; })).budget;
+  same([old.currency, old], [undefined, before]);
+  same(e.changeCurrency(old, 'COP', 4012), pesos);
+  same(refused(f => { f.budget.currency = 'EUR'; }), true);
+});
+
+test('Any budget can change currency, at any rate, and still be backed up', () => {
+  for (const make of [full, varying]) {
+    for (const rate of [1, 3, 3999, 4012, 9999]) {
+      const there = e.changeCurrency(make(), 'COP', rate);
+      const back = e.changeCurrency(there, 'USD', rate);
+      const small = e.changeCurrency({ ...make(), currency: 'COP' }, 'USD', rate);
+      for (const b of [there, back, small]) {
+        same(readBackup(makeBackup(b, DAY)).problem, undefined);
+        same(e.savingsSummary(b).general >= 0, true);
+        same(e.savingsSummary(b).generalPerPaycheck >= 0, true);
+      }
+    }
+  }
+});
+
 test('An older backup where two pay periods share an id is repaired', () => {
   const twice = version => readBackup(text(f => {
     f.version = version;
@@ -84,7 +109,7 @@ test('An older backup where two pay periods share an id is repaired', () => {
   }));
   same(e.summary(twice(3).budget, DAY), e.summary(full(), DAY));
   same(readBackup(makeBackup(twice(3).budget, DAY)).problem, undefined);
-  same('problem' in twice(4), true);
+  same('problem' in twice(5), true);
 });
 
 test('Other files and cut-off backups are refused', () => {
@@ -93,8 +118,8 @@ test('Other files and cut-off backups are refused', () => {
     same('problem' in readBackup(bad), true);
   }
   const problem = change => readBackup(text(change)).problem;
-  same(problem(f => { f.version = 5; }) === problem(f => { f.version = 0; }), false);
-  same(problem(f => { f.version = 5; }) === problem(f => { f.version = 500; }), true);
+  same(problem(f => { f.version = 6; }) === problem(f => { f.version = 0; }), false);
+  same(problem(f => { f.version = 6; }) === problem(f => { f.version = 500; }), true);
 });
 
 test('A backup whose parts do not agree is refused', () => {

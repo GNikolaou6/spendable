@@ -1,8 +1,10 @@
 // Every money rule in the app, explained in docs/money-rules.md.
 // Nothing here touches the screen or storage: each function takes a budget and
-// returns an answer or a new budget. Amounts are whole cents.
+// returns an answer or a new budget. Amounts are whole cents, or whole pesos.
 //
 // The budget:
+//   currency    'USD' or 'COP'. Budgets from before there was a choice don't have it, and are
+//               in dollars.
 //   pay         { amount, slot, date, once }  the next paycheck. `slot` is its regular
 //               date; `date` and `once` are a different date or amount for this one only.
 //               With `varies`, no paycheck arrives by itself. A period is then a calendar
@@ -69,8 +71,9 @@ const regular = (amount, slot) => ({ amount, slot, date: null, once: null });
 const varying = today => ({ ...regular(0, `${addMonthsTo(monthOf(today), 1)}-01`), varies: true });
 
 // Without a `payday`, income varies.
-export function startBudget({ today, onHand, payAmount, payday = null, categories = [] }) {
+export function startBudget({ today, onHand, payAmount, payday = null, categories = [], currency = 'USD' }) {
   return {
+    currency,
     pay: payday ? regular(payAmount, payday) : varying(today),
     periods: [{ id: 'start', date: today, amount: onHand, saving: {}, split: {}, holds: null }],
     extras: [],
@@ -164,6 +167,61 @@ export function makeVarying(budget, today) {
 }
 
 export const makeRegular = (budget, { amount, payday }) => ({ ...budget, pay: regular(amount, payday) });
+
+// Changes every amount to the other currency. `rate` is how many pesos one dollar is.
+export function changeCurrency(budget, currency, rate) {
+  if ((budget.currency ?? 'USD') === currency) return budget;
+  const [times, per] = currency === 'COP' ? [rate, 100] : [100, rate];
+  // The same up and down, so money moved between two goals still adds up to nothing.
+  const to = amount => amount && Math.sign(amount) * Math.round(Math.abs(amount) * times / per);
+  const each = amounts => Object.fromEntries(Object.entries(amounts).map(([key, amount]) => [key, to(amount)]));
+  const all = (list, ...keys) => list.map(item => ({
+    ...item, ...Object.fromEntries(keys.map(key => [key, to(item[key])])),
+  }));
+  const next = {
+    ...budget,
+    currency,
+    pay: { ...budget.pay, amount: to(budget.pay.amount), once: to(budget.pay.once) },
+    periods: all(budget.periods, 'amount').map(p => ({
+      ...p, saving: each(p.saving), split: each(p.split),
+      holds: p.holds && Object.fromEntries(Object.entries(p.holds).map(([key, h]) => [key, { ...h, hold: to(h.hold) }])),
+    })),
+    extras: all(budget.extras, 'amount'),
+    purchases: all(budget.purchases, 'amount'),
+    categories: all(budget.categories, 'hold'),
+    bills: all(budget.bills, 'amount'),
+    payments: all(budget.payments, 'amount').map(p => ({ ...p, usual: { ...p.usual, amount: to(p.usual.amount) } })),
+    accounts: all(budget.accounts, 'opening', 'perPaycheck'),
+    goals: all(budget.goals, 'target', 'start', 'perPaycheck'),
+    // A few pesos can be less than a cent.
+    moves: all(budget.moves, 'amount').filter(m => m.amount !== 0),
+    checkIns: budget.checkIns.map(c => ({ ...c, amounts: each(c.amounts) })),
+  };
+  return evenOut(savingsSummary(budget), next);
+}
+
+// Rounding many amounts can leave savings a few cents or pesos short. This adds them back,
+// so a goal that was reached still is, and goals never hold more than there is.
+function evenOut(before, budget) {
+  const short = (was, is) => (was >= 0 && is < 0 ? -is : 0);
+  const top = (list, id, key, amount) => (amount
+    ? list.map(item => (item.id === id ? { ...item, [key]: item[key] + amount } : item)) : list);
+  let { accounts, goals } = budget;
+  const now = savingsSummary(budget);
+  now.goals.forEach(({ id, saved, target }, i) => {
+    const was = before.goals[i];
+    goals = top(goals, id, 'start', short(was.saved, saved)
+      || (target ? short(was.saved - was.target, saved - target) : 0));
+  });
+  now.accounts.forEach(({ id, balance }, i) => {
+    accounts = top(accounts, id, 'opening', short(before.accounts[i].balance, balance));
+  });
+  const first = now.accounts[0]?.id;
+  const then = savingsSummary({ ...budget, accounts, goals });
+  accounts = top(accounts, first, 'opening', short(before.general, then.general));
+  accounts = top(accounts, first, 'perPaycheck', short(before.generalPerPaycheck, then.generalPerPaycheck));
+  return { ...budget, accounts, goals };
+}
 
 // Whether the current period began with a paycheck or the money in hand at setup.
 export const startedWithMoney = budget => !last(budget.periods).id.startsWith('month');
