@@ -2,7 +2,7 @@ import { addDays, longDate, shortDate, today } from './dates.js';
 import { changePaycheck, correctCurrent, nextPayday, PAY_EVERY } from './engine.js';
 import { restoreButton, saveBackup } from './files.js';
 import { plainMoney } from './money.js';
-import { installSection } from './offline.js';
+import { installSection, updateCard } from './offline.js';
 import { commit } from './store.js';
 import { ask, checkBox, dateField, form, h, moneyField, toast } from './ui.js';
 
@@ -76,4 +76,5 @@ const startOver = () => h('section', {},
   }, 'Erase my budget'));
 
 export const settingsScreen = budget => h('main', { className: 'settings' },
-  h('h1', {}, 'Settings'), categories(), nextPaycheck(budget), thisPeriod(budget), installSection(), backup(budget), startOver());
+  h('h1', {}, 'Settings'), updateCard(), categories(), nextPaycheck(budget), thisPeriod(budget),
+  installSection(), backup(budget), startOver());

@@ -1,14 +1,32 @@
 // Opening without internet, new versions, and installing.
 
-import { h, toast } from './ui.js';
+import { h } from './ui.js';
 
 const CHECK_EVERY = 60 * 60 * 1000;
-const RETRY_AFTER = [2000, 10000, 60000];
+// GitHub can take ten minutes to have every file of a new version ready.
+const RETRY_AFTER = [2, 10, 60, 300, 600].map(seconds => seconds * 1000);
 
-export async function keepOffline() {
+let ready = null;
+
+// Stays on the screen until it's used. The next time the app opens, it updates by itself.
+export const updateCard = () => ready && h('button', {
+  type: 'button', className: 'card',
+  onclick(event) {
+    event.currentTarget.disabled = true;
+    ready();
+  },
+}, h('span', { className: 'row' },
+  h('span', {}, 'Update Spendable'),
+  h('small', {}, 'A new version is ready. Your budget stays as it is.')));
+
+// `changed` runs when there's a new version to show.
+export async function keepOffline(changed) {
   const workers = navigator.serviceWorker;
   // The preview at localhost always shows the latest files instead.
   if (!workers || location.hostname === 'localhost') return;
+
+  // Tells a new version that this page works, so it waits. See sw.js.
+  workers.addEventListener('message', event => event.ports[0]?.postMessage('started'));
 
   let updating = false;
   workers.addEventListener('controllerchange', () => {
@@ -22,17 +40,20 @@ export async function keepOffline() {
   let registration;
   let failures = 0;
   const retry = () => {
-    if (failures < RETRY_AFTER.length) setTimeout(start, RETRY_AFTER[failures++]);
+    if (failures >= RETRY_AFTER.length) return;
+    setTimeout(() => (registration?.active ? registration.update().catch(retry) : start()),
+      RETRY_AFTER[failures++]);
   };
   const watch = worker => {
     if (!worker) return;
     worker.onstatechange = () => {
       // Without a controller this is the first visit, not a new version.
       if (worker.state === 'installed' && workers.controller) {
-        toast('A new version is ready', { label: 'Update', run: () => update(worker) });
+        ready = () => update(worker);
+        changed();
       }
-      // The first copy was cut short, for example by a lost connection.
-      if (worker.state === 'redundant' && !registration.active) retry();
+      // A file was missing or from another version, or the connection was lost.
+      if (worker.state === 'redundant') retry();
     };
   };
   async function start() {

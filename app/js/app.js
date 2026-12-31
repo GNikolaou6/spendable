@@ -92,7 +92,9 @@ try {
   newDay();
   // Asks the browser not to clear the budget when the device runs low on space.
   navigator.storage?.persist?.().catch(() => {});
-  keepOffline().catch(console.error);
+  keepOffline(() => {
+    if (app.querySelector('main.home')) draw();
+  }).catch(console.error);
 } catch (error) {
   console.error(error);
   app.replaceChildren(h('main', { className: 'home opening' },

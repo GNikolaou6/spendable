@@ -15,6 +15,14 @@ test('The offline copy lists every file in the app', () => {
   same(listed, real);
 });
 
-test('Publishing can still find the version to replace', () => {
-  same(readFileSync(new URL('sw.js', app), 'utf8').split("const VERSION = 'dev';").length, 2);
+test('Publishing can still find what it fills in', () => {
+  const worker = readFileSync(new URL('sw.js', app), 'utf8');
+  for (const line of ["const VERSION = 'dev';", 'const FINGERPRINTS = {};']) {
+    same(worker.split(line).length, 2);
+  }
+});
+
+test('The way out of a stuck screen depends on no other file', () => {
+  same(/\bimport\b/.test(readFileSync(new URL('js/start.js', app), 'utf8')), false);
+  same(readFileSync(new URL('index.html', app), 'utf8').includes('id="loading"'), true);
 });

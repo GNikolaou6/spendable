@@ -15,6 +15,7 @@ You enter your paycheck, bills and savings once. After that, adding an expense t
 | `app/` | The app itself. Only this folder is published. |
 | `app/js/engine.js` | Every money rule, kept apart from the screens |
 | `app/sw.js` | Keeps a copy of the app on the device for offline use. New files must be added to its list. |
+| `publish/stamp.py` | Marks the offline copy, so a phone never mixes files from two versions |
 | `tests/` | Checks for the money rules |
 | `docs/` | The rules and the build plan |
 | `.github/workflows/app.yml` | Runs the checks, then publishes the app |
