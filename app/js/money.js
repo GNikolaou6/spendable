@@ -1,5 +1,7 @@
 // Amounts are whole cents everywhere except on screen.
 
+import { t } from './language.js';
+
 const LARGEST = 100_000_000;
 
 // '1,800.50' becomes 180050. Anything that isn't a plain amount becomes null.
@@ -24,7 +26,7 @@ export function money(amount) {
 export const wholeDollars = amount => money(Math.floor(amount / 100) * 100);
 
 // 0.0241 becomes '2.4%'. Whether it's up or down is said in words.
-export const percent = part => (Math.abs(part) < 0.0005 ? 'less than 0.1%'
+export const percent = part => (Math.abs(part) < 0.0005 ? t`less than 0.1%`
   : Math.abs(part).toLocaleString('en-US', { style: 'percent', maximumFractionDigits: 1 }));
 
 // For filling in a form again.

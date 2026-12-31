@@ -4,12 +4,13 @@ import { billCards } from './bills.js';
 import { longDate, today } from './dates.js';
 import { summary } from './engine.js';
 import { backupCard } from './files.js';
+import { t } from './language.js';
 import { wholeDollars } from './money.js';
 import { updateCard } from './offline.js';
 import { h } from './ui.js';
 import { wealthCard } from './wealth.js';
 
-const addExpense = () => h('a', { className: 'button main', href: '#expense' }, 'Add expense');
+const addExpense = () => h('a', { className: 'button main', href: '#expense' }, t`Add expense`);
 
 export function homeScreen(budget) {
   const { safe, end, days, perDay } = summary(budget, today());
@@ -18,20 +19,21 @@ export function homeScreen(budget) {
   const over = safe < 0;
   // Going over is rounded up, so it never looks smaller than it is.
   const number = wholeDollars(over ? -Math.floor(safe / 100) * 100 : safe);
-  const note = safe <= 0 ? `Nothing left to spend until ${varies ? 'you add income' : 'payday'}`
-    : days === 1 ? 'Payday is tomorrow'
-      : perDay < 100 ? 'Less than $1 a day'
-        : `About ${wholeDollars(perDay)} a day`;
+  const note = safe <= 0 ? (varies ? t`Nothing left to spend until you add income` : t`Nothing left to spend until payday`)
+    : days === 1 ? t`Payday is tomorrow`
+      : perDay < 100 ? t`Less than $1 a day`
+        : t`About ${wholeDollars(perDay)} a day`;
 
   return h('main', { className: 'home' },
     updateCard(), reminders, wealthCard(budget), backupCard(budget),
     h('div', { className: 'middle' },
-      h('h1', { className: 'label' }, over ? 'Over by' : 'Safe to spend'),
+      h('h1', { className: 'label' }, over ? t`Over by` : t`Safe to spend`),
       h('p', { className: `number${over ? ' over' : ''}${number.length > 6 ? ' long' : ''}` }, number),
-      h('p', { className: 'label' }, varies ? `after the next ${days} days of bills` : `until ${longDate(end)}`),
+      h('p', { className: 'label' }, varies ? t`after the next ${days} days of bills` : t`until ${longDate(end)}`),
       h('p', { className: 'note' }, note)),
     next,
-    varies ? h('div', { className: 'buttons' }, addExpense(), h('a', { className: 'button', href: '#extra' }, 'Add income'))
+    varies ? h('div', { className: 'buttons' }, addExpense(), h('a', { className: 'button', href: '#extra' }, t`Add income`))
       : addExpense(),
-    h('a', { className: 'button plain', href: '#expenses' }, `See expenses and ${varies ? 'income' : 'extra money'}`));
+    h('a', { className: 'button plain', href: '#expenses' },
+      varies ? t`See expenses and income` : t`See expenses and extra money`));
 }

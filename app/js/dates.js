@@ -1,3 +1,5 @@
+import { locale } from './language.js';
+
 // Dates are 'YYYY-MM-DD' text in the person's own time zone, so they sort and
 // compare as text and a purchase never moves to another day.
 
@@ -25,7 +27,7 @@ export const addDays = (date, days) => fromDayNumber(dayNumber(date) + days);
 export const daysBetween = (from, to) => dayNumber(to) - dayNumber(from);
 
 const show = (date, options) => new Date(dayNumber(date) * 86400000)
-  .toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC', ...options });
+  .toLocaleDateString(locale, { month: 'short', day: 'numeric', timeZone: 'UTC', ...options });
 
 // 'Friday, Jan 8'
 export const longDate = date => show(date, { weekday: 'long' });

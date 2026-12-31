@@ -5,6 +5,20 @@
   const WAIT = 8000;
   const STORAGE_WAIT = 3000;
 
+  // The key is the same as in language.js.
+  let spanish = false;
+  try {
+    spanish = localStorage.getItem('spendable-language') === 'es';
+  } catch { /* English */ }
+  const say = (english, inSpanish) => (spanish ? inSpanish : english);
+
+  addEventListener('DOMContentLoaded', () => {
+    const loading = document.querySelector('#loading');
+    if (!spanish || !loading) return;
+    loading.querySelector('h1').textContent = 'Abriendo tu presupuesto…';
+    loading.querySelector('.label').textContent = 'Si este mensaje no desaparece, una parte de la app no cargó. Revisa tu conexión y vuelve a cargar la página.';
+  });
+
   const errors = [];
   addEventListener('error', event => {
     errors.push(event.message || `Didn’t load: ${event.target.src ?? event.target.href}`);
@@ -61,7 +75,9 @@
       }).catch(String),
     ]);
     if (storage === 'no answer') {
-      note.textContent = 'Your browser isn’t letting the app read your budget. Close every Spendable window and tab, or restart your phone, then open the app again.';
+      note.textContent = say(
+        'Your browser isn’t letting the app read your budget. Close every Spendable window and tab, or restart your phone, then open the app again.',
+        'Tu navegador no deja que la app lea tu presupuesto. Cierra todas las ventanas y pestañas de Spendable, o reinicia tu teléfono, y abre la app otra vez.');
     }
     details.textContent = `Files: ${files}. Storage: ${storage}. Stopped at: ${loading.dataset.step ?? 'files'}. ${
       errors.length ? `Errors: ${errors.join('; ')}` : 'No errors.'}`;
@@ -83,24 +99,27 @@
     if (!loading) return;
 
     const note = loading.querySelector('.label');
-    note.textContent = 'This is taking too long. Loading the app again doesn’t change your budget.';
-    const button = make('button', 'main', 'Load the app again');
-    const details = make('p', 'hint', 'Checking what’s wrong…');
+    note.textContent = say('This is taking too long. Loading the app again doesn’t change your budget.',
+      'Esto está tardando demasiado. Volver a cargar la app no cambia tu presupuesto.');
+    const button = make('button', 'main', say('Load the app again', 'Volver a cargar la app'));
+    const details = make('p', 'hint', say('Checking what’s wrong…', 'Buscando el problema…'));
     loading.append(button, details);
     explain(loading, note, details).catch(error => { details.textContent = String(error); });
 
     button.addEventListener('click', async () => {
       button.disabled = true;
-      note.textContent = 'Loading…';
+      note.textContent = say('Loading…', 'Cargando…');
       try {
         if (await replaceFiles()) {
           location.reload();
           return;
         }
-        note.textContent = 'The new version isn’t ready everywhere yet. Try again in 10 minutes. Your budget is unchanged.';
+        note.textContent = say('The new version isn’t ready everywhere yet. Try again in 10 minutes. Your budget is unchanged.',
+          'La versión nueva todavía no está lista en todas partes. Intenta de nuevo en 10 minutos. Tu presupuesto no cambió.');
       } catch (error) {
         console.error(error);
-        note.textContent = 'That didn’t work. Check your connection, then try again.';
+        note.textContent = say('That didn’t work. Check your connection, then try again.',
+          'No funcionó. Revisa tu conexión e intenta de nuevo.');
       }
       button.disabled = false;
     });
