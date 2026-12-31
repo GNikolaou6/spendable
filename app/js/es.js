@@ -74,12 +74,12 @@ export const SPANISH = {
   '{0} left, with {1} kept from before': 'Quedan {0}, con {1} guardados de antes',
   '{0} left of {1}': 'Quedan {0} de {1}',
   '{0} held each month': '{0} reservados cada mes',
-  'A category can hold money each month, such as $80 for Health.': 'Una categoría puede reservar dinero cada mes, como $80 para Salud.',
+  'A category can hold money each month, such as {0} for Health.': 'Una categoría puede reservar dinero cada mes, como {0} para Salud.',
   'Hold each month': 'Reservar cada mes',
   'Comes out of safe to spend now and on the 1st of every month. Leave empty to hold nothing.': 'Se resta de tu dinero disponible ahora y el día 1 de cada mes. Déjalo vacío para no reservar nada.',
   'Keep what’s left on the 1st': 'Conservar lo que quede el día 1',
   '{0} held from each paycheck': '{0} reservados de cada sueldo',
-  'A category can hold money from each paycheck, such as $80 for Health.': 'Una categoría puede reservar dinero de cada sueldo, como $80 para Salud.',
+  'A category can hold money from each paycheck, such as {0} for Health.': 'Una categoría puede reservar dinero de cada sueldo, como {0} para Salud.',
   'Hold from each paycheck': 'Reservar de cada sueldo',
   'Comes out of safe to spend now and on every payday. Leave empty to hold nothing.': 'Se resta de tu dinero disponible ahora y en cada día de pago. Déjalo vacío para no reservar nada.',
   'Keep what’s left on payday': 'Conservar lo que quede el día de pago',
@@ -160,7 +160,7 @@ export const SPANISH = {
   'Nothing left to spend until you add income': 'No queda nada para gastar hasta que agregues un ingreso',
   'Nothing left to spend until payday': 'No queda nada para gastar hasta tu día de pago',
   'Payday is tomorrow': 'Mañana es tu día de pago',
-  'Less than $1 a day': 'Menos de $1 al día',
+  'Less than {0} a day': 'Menos de {0} al día',
   'About {0} a day': 'Unos {0} al día',
   'Over by': 'Te pasaste por',
   'Safe to spend': 'Disponible para gastar',
@@ -170,7 +170,9 @@ export const SPANISH = {
   'See expenses and extra money': 'Ver gastos y dinero extra',
 
   // money.js
-  'less than 0.1%': 'menos de 0.1%',
+  'US dollars': 'Dólares estadounidenses',
+  'Colombian pesos': 'Pesos colombianos',
+  'less than {0}': 'menos de {0}',
 
   // offline.js
   'Update Spendable': 'Actualizar Spendable',
@@ -271,6 +273,19 @@ export const SPANISH = {
   'Change this if a different amount arrived.': 'Cámbialo si recibiste una cantidad diferente.',
   'Amount saved': 'Cantidad guardada',
   'That didn’t save, so it was undone. Please try again.': 'No se pudo guardar, así que se deshizo. Intenta de nuevo.',
+  'Currency': 'Moneda',
+  'Your amounts are in US dollars.': 'Tus cantidades están en dólares estadounidenses.',
+  'Your amounts are in Colombian pesos.': 'Tus cantidades están en pesos colombianos.',
+  'Change to Colombian pesos': 'Cambiar a pesos colombianos',
+  'Change to US dollars': 'Cambiar a dólares estadounidenses',
+  'Pesos for 1 US dollar': 'Pesos por 1 dólar estadounidense',
+  'Look up today’s rate. To keep the same numbers, enter 1.': 'Busca la tasa de hoy. Para dejar los mismos números, escribe 1.',
+  'Enter a rate from 1 to {0}': 'Escribe una tasa de 1 a {0}',
+  'Change currency?': '¿Cambiar la moneda?',
+  'Change it': 'Cambiar',
+  'Every amount in the app will change. At this rate, {0} in dollars is {1} in pesos.': 'Todas las cantidades de la app van a cambiar. Con esta tasa, {0} en dólares son {1} en pesos.',
+  'Amounts are now in pesos': 'Las cantidades ahora están en pesos',
+  'Amounts are now in dollars': 'Las cantidades ahora están en dólares',
   'Add, rename or remove them, or let one hold money.': 'Agrégalas, cámbiales el nombre, quítalas o haz que una reserve dinero.',
   'Change categories': 'Cambiar categorías',
   'Backup': 'Respaldo',
@@ -307,7 +322,7 @@ export const SPANISH = {
   'Already use Spendable somewhere else?': '¿Ya usas Spendable en otro dispositivo?',
 
   // ui.js
-  'Enter an amount, such as 1,250 or 45.50': 'Escribe una cantidad, como 1,250 o 45.50',
+  'Enter an amount, such as {0} or {1}': 'Escribe una cantidad, como {0} o {1}',
   'Enter an amount above zero': 'Escribe una cantidad mayor que cero',
   'Pick a date': 'Elige una fecha',
 

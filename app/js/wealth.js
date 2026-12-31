@@ -15,7 +15,7 @@ const KIND_NAMES = [
   ['other', t`Something else you own`], ['owed', t`Money you owe`],
 ];
 const MONTHS_BACK = 36;
-const LARGEST = 10_000_000_000;
+const TIMES = 100;
 
 async function save(change, text, undo = null) {
   leave();
@@ -159,7 +159,7 @@ export function checkInScreen(budget, month) {
     const optional = past || Boolean(existing && !(id in existing.amounts));
     return moneyField({
       label: kind === 'owed' ? t`${name} (you owe)` : name,
-      value: typed[id] ?? starting[i], optional, largest: LARGEST,
+      value: typed[id] ?? starting[i], optional, times: TIMES,
       hint: [
         !existing && starting[i] && t`Filled in from your Savings tab. Correct it if your bank shows something else.`,
         before && id in before.amounts && t`${money(before.amounts[id])} in ${monthName(before.id)}.`,

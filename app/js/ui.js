@@ -1,7 +1,7 @@
 // Small pieces shared by the screens. Text is always added as text, never as HTML.
 
 import { t } from './language.js';
-import { parseMoney } from './money.js';
+import { CURRENCIES, currencyNow, dotted, parseMoney, plainMoney } from './money.js';
 import { isDate } from './dates.js';
 
 export function h(tag, props = {}, ...children) {
@@ -43,20 +43,36 @@ function field({ label, hint, input, read }) {
   };
 }
 
+const pesoKeys = {
+  oninput({ target, isComposing, inputType }) {
+    if (isComposing || inputType === 'insertFromPaste') return;
+    const now = dotted(target.value, target.selectionStart);
+    if (!now || now.text === target.value) return;
+    target.value = now.text;
+    target.setSelectionRange(now.caret, now.caret);
+  },
+  onchange({ target }) {
+    const amount = parseMoney(target.value, { times: Infinity, id: 'COP' });
+    if (amount !== null) target.value = plainMoney(amount, 'COP');
+  },
+};
+
 // An `optional` amount left empty reads as null. `check` returns what's wrong with an amount.
+// `times` allows larger ones.
 export const moneyField = ({
-  label, hint, value = '', positive = false, big = false, optional = false, check = null,
-  largest,
+  label, hint, value = '', placeholder = '$0', positive = false, big = false, optional = false,
+  check = null, times, currency = currencyNow(),
 }) => field({
   label, hint,
   input: h('input', {
-    type: 'text', inputMode: 'decimal', autocomplete: 'off', placeholder: '$0', value,
-    className: big ? 'big' : '',
+    type: 'text', inputMode: 'decimal', autocomplete: 'off', placeholder, value,
+    className: big ? 'big' : '', ...(currency === 'COP' && pesoKeys),
   }),
   read(text) {
     if (optional && !text.trim()) return { value: null };
-    const amount = parseMoney(text, { largest });
-    if (amount === null) return { problem: t`Enter an amount, such as 1,250 or 45.50` };
+    const amount = parseMoney(text, { times, id: currency });
+    const [large, small] = CURRENCIES[currency].typed;
+    if (amount === null) return { problem: t`Enter an amount, such as ${large} or ${small}` };
     if (positive && !amount) return { problem: t`Enter an amount above zero` };
     return { value: amount, problem: check?.(amount) };
   },

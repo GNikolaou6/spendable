@@ -6,6 +6,7 @@ import { expenseScreen, extraScreen } from './entry.js';
 import { expensesScreen } from './expenses.js';
 import { homeScreen } from './home.js';
 import { hasLanguage, language, t } from './language.js';
+import { useCurrency } from './money.js';
 import { keepOffline } from './offline.js';
 import { onMove, route } from './route.js';
 import {
@@ -67,9 +68,11 @@ function draw() {
     open = first;
     return;
   }
+  const switched = useCurrency(budget.currency);
   const { screen, id } = route();
   const { draw: make, tab, typing, back } = SCREENS[screen] ?? SCREENS.home;
-  if (typing && open === location.hash) return;
+  // What was being typed would mean something else in another currency.
+  if (typing && open === location.hash && !switched) return;
   open = location.hash;
   const drawn = make(budget, id);
   if (!drawn) {

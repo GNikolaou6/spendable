@@ -526,6 +526,35 @@ test('Switching to income that varies and back keeps every cent', () => {
   same(safe(back, '2027-02-05'), inHand - $(1400) + $(1800) - $(700));
 });
 
+test('Changing to pesos multiplies everything, and changing back at the same rate restores it', () => {
+  const b = { currency: 'USD', ...e.catchUp(withBill(budget({
+    accounts: saving($(1000), $(200)),
+    goals: [{ id: 'trip', name: 'Trip', target: $(800), start: $(100), perPaycheck: $(50) }],
+  }), { name: 'Rent', amount: $(1400), next: '2027-02-05' }), '2027-01-22') };
+  const pesos = e.changeCurrency(b, 'COP', 4000);
+  same(pesos.currency, 'COP');
+  same(safe(pesos, '2027-01-22'), safe(b, '2027-01-22') / 100 * 4000);
+  same(e.savingsSummary(pesos).total, e.savingsSummary(b).total / 100 * 4000);
+  same([pesos.pay.once, pesos.pay.date], [b.pay.once, b.pay.date]);
+  same(e.changeCurrency(pesos, 'USD', 4000), b);
+  // A second window asking for the same change does nothing.
+  same(e.changeCurrency(pesos, 'COP', 4000), pesos);
+});
+
+test('Rounding never leaves a goal short or savings below zero', () => {
+  for (let i = 1; i <= 400; i++) {
+    const part = n => (i * 7919 * n) % 5003 + 1;
+    const goals = ['a', 'b', 'c'].map((id, n) => ({
+      id, name: id, target: part(n + 2), start: part(n + 2), perPaycheck: part(n + 5),
+    }));
+    const total = key => goals.reduce((sum, g) => sum + g[key], 0);
+    const b = { ...budget({ goals, accounts: saving(total('start'), total('perPaycheck')) }), currency: 'COP' };
+    const after = e.savingsSummary(e.changeCurrency(b, 'USD', 37));
+    same([after.general >= 0, after.generalPerPaycheck >= 0, after.goals.every(g => g.progress === 1)], [true, true, true]);
+    same(Math.abs(after.total - total('start') * 100 / 37) < 4, true);
+  }
+});
+
 test('Pay periods never share an id, even when a payday moves back', () => {
   let b = e.catchUp(e.changePaycheck(budget(), { amount: $(1800), date: '2027-01-07', only: true }), '2027-01-07');
   b = e.catchUp(e.changePaycheck(b, { amount: $(1800), date: '2027-01-08', only: false }), '2027-01-08');

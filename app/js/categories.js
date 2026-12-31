@@ -4,7 +4,7 @@ import { today } from './dates.js';
 import { categoryName } from './defaults.js';
 import { saveItem, summary } from './engine.js';
 import { t } from './language.js';
-import { money, plainMoney } from './money.js';
+import { CURRENCIES, currencyNow, money, plainMoney } from './money.js';
 import { leave } from './route.js';
 import { commit } from './store.js';
 import { checkBox, form, h, moneyField, textField, titleBar, toast } from './ui.js';
@@ -17,16 +17,18 @@ function note(held) {
     : t`${money(held.left)} left of ${money(held.hold)}`;
 }
 
+const holds = () => money(CURRENCIES[currencyNow()].holds);
+
 // When income varies, a pay period is a calendar month.
 const words = budget => (budget.pay.varies ? {
   held: amount => t`${amount} held each month`,
-  none: t`A category can hold money each month, such as $80 for Health.`,
+  none: t`A category can hold money each month, such as ${holds()} for Health.`,
   hold: t`Hold each month`,
   hint: t`Comes out of safe to spend now and on the 1st of every month. Leave empty to hold nothing.`,
   keep: t`Keep what’s left on the 1st`,
 } : {
   held: amount => t`${amount} held from each paycheck`,
-  none: t`A category can hold money from each paycheck, such as $80 for Health.`,
+  none: t`A category can hold money from each paycheck, such as ${holds()} for Health.`,
   hold: t`Hold from each paycheck`,
   hint: t`Comes out of safe to spend now and on every payday. Leave empty to hold nothing.`,
   keep: t`Keep what’s left on payday`,
