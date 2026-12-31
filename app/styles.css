@@ -130,6 +130,7 @@ li span:first-child { min-width: 0; overflow-wrap: anywhere; }
   border-radius: 12px;
   background: var(--card);
   color: var(--text);
+  font-weight: 400;
   text-align: left;
   text-decoration: none;
 }

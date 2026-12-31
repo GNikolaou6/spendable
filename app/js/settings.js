@@ -55,7 +55,7 @@ const categories = () => h('section', {},
 
 const backup = budget => h('section', {},
   h('h2', {}, 'Backup'),
-  h('p', { className: 'hint' }, 'Your budget is only on this device. Save it to a file to keep it safe or to move it to another device. Anyone with the file can read it, so keep it private.'),
+  h('p', { className: 'hint' }, 'Your budget is only on this device. Save it to a file to keep it safe or to move it to another device. Keep a copy somewhere else too, in case you lose this device. Anyone with the file can read it, so keep it private.'),
   h('p', { className: 'hint' }, budget.backedUp
     ? `Last saved ${shortDate(budget.backedUp, today())}.` : 'You haven’t saved one yet.'),
   h('button', { type: 'button', className: 'main', onclick: saveBackup }, 'Save a backup'),

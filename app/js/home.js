@@ -3,6 +3,7 @@
 import { billCards } from './bills.js';
 import { longDate, today } from './dates.js';
 import { summary } from './engine.js';
+import { backupCard } from './files.js';
 import { wholeDollars } from './money.js';
 import { updateCard } from './offline.js';
 import { h } from './ui.js';
@@ -20,7 +21,7 @@ export function homeScreen(budget) {
         : `About ${wholeDollars(perDay)} a day`;
 
   return h('main', { className: 'home' },
-    updateCard(), reminders, wealthCard(budget),
+    updateCard(), reminders, wealthCard(budget), backupCard(budget),
     h('div', { className: 'middle' },
       h('h1', { className: 'label' }, over ? 'Over by' : 'Safe to spend'),
       h('p', { className: `number${over ? ' over' : ''}${number.length > 6 ? ' long' : ''}` }, number),
