@@ -1,9 +1,12 @@
 import { addDays, longDate, shortDate, today } from './dates.js';
-import { changePaycheck, correctCurrent, nextPayday, PAY_EVERY } from './engine.js';
+import {
+  changePaycheck, correctCurrent, makeRegular, makeVarying, nextPayday, PAY_EVERY, startedWithMoney,
+} from './engine.js';
 import { restoreButton, saveBackup } from './files.js';
 import { plainMoney } from './money.js';
 import { installSection, updateCard } from './offline.js';
-import { commit } from './store.js';
+import { arrived, paycheckFields } from './setup.js';
+import { commit, current } from './store.js';
 import { ask, checkBox, dateField, form, h, moneyField, toast } from './ui.js';
 
 const done = async (change, text) => {
@@ -32,7 +35,38 @@ function nextPaycheck(budget) {
     }));
 }
 
+// Undo puts the whole budget back, because switching clears some amounts.
+async function switchTo(change, text) {
+  const before = current();
+  if (await commit(change)) toast(text, { label: 'Undo', run: () => commit(() => before) });
+}
+
+const incomeVaries = () => h('section', {},
+  h('h2', {}, 'Income that varies'),
+  h('p', { className: 'hint' }, 'For when you’re not paid the same way every two weeks. You add income when you get it.'),
+  h('button', {
+    type: 'button',
+    async onclick() {
+      const sure = await ask({
+        title: 'Does your income vary?', yes: 'Yes, it varies', no: 'Cancel',
+        text: 'Paychecks will stop arriving by themselves. Bills due in the next 30 days will be set aside in full. Amounts you save from each paycheck will be cleared, and what your categories hold will come out once a month.',
+      });
+      if (sure) switchTo(b => makeVarying(b, today()), 'Add income when you get it');
+    },
+  }, 'My income varies'));
+
+const regularPaychecks = () => h('section', {},
+  h('h2', {}, 'Regular paychecks'),
+  h('p', { className: 'hint' }, 'If you’re paid every two weeks now, Spendable can add your paychecks by itself.'),
+  form({
+    button: 'Use regular paychecks',
+    fields: paycheckFields(),
+    submit: ([amount, payday]) => (arrived(payday) ? null
+      : switchTo(b => makeRegular(b, { amount, payday }), 'Your paychecks will be added by themselves')),
+  }));
+
 function thisPeriod(budget) {
+  if (!startedWithMoney(budget)) return null;
   const period = budget.periods.at(-1);
   const first = period.id === 'start';
   return h('section', {},
@@ -50,7 +84,7 @@ function thisPeriod(budget) {
 
 const categories = () => h('section', {},
   h('h2', {}, 'Categories'),
-  h('p', { className: 'hint' }, 'Add, rename or remove them, or let one hold money from each paycheck.'),
+  h('p', { className: 'hint' }, 'Add, rename or remove them, or let one hold money.'),
   h('a', { className: 'button', href: '#categories' }, 'Change categories'));
 
 const backup = budget => h('section', {},
@@ -76,5 +110,7 @@ const startOver = () => h('section', {},
   }, 'Erase my budget'));
 
 export const settingsScreen = budget => h('main', { className: 'settings' },
-  h('h1', {}, 'Settings'), updateCard(), categories(), nextPaycheck(budget), thisPeriod(budget),
+  h('h1', {}, 'Settings'), updateCard(), categories(),
+  ...(budget.pay.varies ? [thisPeriod(budget), regularPaychecks()]
+    : [nextPaycheck(budget), thisPeriod(budget), incomeVaries()]),
   installSection(), backup(budget), startOver());

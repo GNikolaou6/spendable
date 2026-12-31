@@ -4,8 +4,8 @@
 import { isDate } from './dates.js';
 import { KINDS, nextPayday, REPEATS, upgrade } from './engine.js';
 
-// 1 had one savings total instead of accounts. 2 had no wealth.
-const VERSION = 3;
+// 1 had one savings total instead of accounts. 2 had no wealth. 3 had only regular paychecks.
+const VERSION = 4;
 
 export const makeBackup = (budget, saved) =>
   JSON.stringify({ app: 'spendable', version: VERSION, saved, budget }, null, 1);
@@ -29,7 +29,7 @@ const list = shape => v => Array.isArray(v) && v.every(fits({ id, ...shape }))
   && new Set(v.map(item => item.id)).size === v.length;
 
 const looksRight = fits({
-  pay: fits({ amount: cents, slot: date, date: maybe(date), once: maybe(cents) }),
+  pay: fits({ amount: cents, slot: date, date: maybe(date), once: maybe(cents), varies: flag }),
   periods: list({
     date, amount: cents, saving: byId(cents), split: byId(cents),
     holds: maybe(byId(fits({ hold: cents, keep: flag }))),
@@ -94,7 +94,7 @@ export function readBackup(text) {
     return { problem: 'That backup is from a newer version. Reload this page, then try again.' };
   }
   const budget = upgraded(file);
-  if (![1, 2, VERSION].includes(file.version) || !date(file.saved) || !looksRight(budget) || !fitsTogether(budget)) {
+  if (![1, 2, 3, VERSION].includes(file.version) || !date(file.saved) || !looksRight(budget) || !fitsTogether(budget)) {
     return { problem: 'That backup is damaged. Nothing was changed.' };
   }
   return { budget, saved: file.saved };

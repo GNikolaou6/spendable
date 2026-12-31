@@ -1,18 +1,25 @@
-// Adding or changing one expense, or one amount of extra money.
+// Adding or changing one expense, or one amount of extra money. When income varies, extra
+// money is called income, and some of it can go to savings.
 
 import { longDate, today } from './dates.js';
-import { removeItem, saveItem, summary } from './engine.js';
+import { moveMoney, removeItem, saveItem, savingsSummary, summary, undoMove } from './engine.js';
 import { money, plainMoney } from './money.js';
 import { leave } from './route.js';
 import { commit, current } from './store.js';
-import { dateField, h, moneyField, titleBar, toast } from './ui.js';
+import { choiceField, dateField, h, moneyField, titleBar, toast } from './ui.js';
 
 const put = (list, item) => commit(b => saveItem(b, list, item));
-const drop = (list, item) => commit(b => removeItem(b, list, item.id));
+// Money moved to savings along with an income has the same id, and goes with it.
+const drop = (list, item) => commit(b => undoMove(removeItem(b, list, item.id), item.id));
+const movedWith = item => current().moves.filter(m => m.move === item.id);
 
-async function add(list, item, text) {
+async function add(list, item, text, saving = null) {
   leave();
-  if (await put(list, item)) toast(text, { label: 'Undo', run: () => drop(list, item) });
+  const change = b => {
+    const next = saveItem(b, list, item);
+    return saving ? moveMoney(next, { id: item.id, date: item.date, from: 'safe', ...saving }) : next;
+  };
+  if (await commit(change)) toast(text, { label: 'Undo', run: () => drop(list, item) });
 }
 
 async function change(list, item) {
@@ -21,9 +28,13 @@ async function change(list, item) {
 }
 
 async function remove(list, item) {
+  const moves = movedWith(item);
   leave();
   if (await drop(list, item)) {
-    toast(`${money(item.amount)} deleted`, { label: 'Undo', run: () => put(list, item) });
+    toast(`${money(item.amount)} deleted${moves.length ? `. The ${money(moves[0].amount)} it put in savings was taken back` : ''}`, {
+      label: 'Undo',
+      run: () => commit(b => moves.reduce((all, m) => saveItem(all, 'moves', m), saveItem(b, list, item))),
+    });
   }
 }
 
@@ -58,7 +69,7 @@ function layout({ title, fields, middle, list, item, save }) {
   return h('main', { className: 'entry' },
     titleBar(title, leave),
     h('form', { noValidate: true, onsubmit: event => { event.preventDefault(); once(save)(); } },
-      fields[0].node, middle?.(once), fields[1].node,
+      fields[0].node, middle?.(once), fields.slice(1).map(f => f.node),
       (item || !middle) && h('button', { type: 'submit', className: 'main' }, 'Save')),
     item && h('button', {
       type: 'button', className: 'danger', onclick: once(() => { remove(list, item); }),
@@ -124,17 +135,42 @@ export function expenseScreen(budget, id) {
   return layout({ title: item ? 'Change expense' : 'Add expense', fields, middle, list: 'purchases', item, save });
 }
 
+// How much of a new income to save, and where.
+function savingFields(budget) {
+  const { accounts, goals } = savingsSummary(budget);
+  if (!accounts.length) return [];
+  const pick = (label, options) => {
+    const field = choiceField({ label, value: options[0][0], options });
+    field.node.hidden = options.length < 2;
+    return field;
+  };
+  return [
+    moneyField({ label: 'Put in savings', optional: true, hint: 'Leave empty to keep it all to spend.' }),
+    pick('Save it for', [['general', 'General savings'], ...goals.map(g => [g.id, g.name])]),
+    pick('Savings account', accounts.map(a => [a.id, a.name])),
+  ];
+}
+
 export function extraScreen(budget, id) {
   const item = budget.extras.find(e => e.id === id);
-  const fields = [amountField(item), dayField(budget, item)];
+  const { varies } = budget.pay;
+  const name = varies ? 'income' : 'extra money';
+  const fields = [amountField(item), dayField(budget, item), ...(varies && !item ? savingFields(budget) : [])];
   const save = () => {
     const values = readAll(fields);
     if (!values) return false;
-    const [amount, date] = values;
+    const [amount, date, saved, to, account] = values;
+    if (saved > amount) {
+      toast(`You can save up to ${money(amount)} of it`);
+      return false;
+    }
     const next = { id: item?.id ?? crypto.randomUUID(), date, amount };
     if (item) change('extras', next);
-    else add('extras', next, `${money(amount)} added to safe to spend`);
+    else if (saved) {
+      add('extras', next, `${money(amount - saved)} added to safe to spend, ${money(saved)} to savings`,
+        { amount: saved, to, account });
+    } else add('extras', next, `${money(amount)} added to safe to spend`);
     return true;
   };
-  return layout({ title: item ? 'Change extra money' : 'Add extra money', fields, list: 'extras', item, save });
+  return layout({ title: `${item ? 'Change' : 'Add'} ${name}`, fields, list: 'extras', item, save });
 }

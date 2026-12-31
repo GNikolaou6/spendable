@@ -461,6 +461,79 @@ test('A budget from before accounts keeps every number', () => {
   same(e.upgrade(null), null);
 });
 
+// ---------- Income that varies ----------
+
+const varying = (changes = {}) => ({
+  ...e.startBudget({ today: '2027-01-10', onHand: $(500), categories: budget().categories }), ...changes,
+});
+const income = (b, date, amount) => e.saveItem(b, 'extras', { id: `i${date}`, date, amount: $(amount) });
+
+test('When income varies, nothing arrives by itself', () => {
+  const b = e.catchUp(varying({ accounts: saving(0, $(200)) }), '2027-03-05');
+  same(b.periods.map(p => [p.date, p.amount, p.saving]),
+    [['2027-01-10', $(500), {}], ['2027-02-01', 0, {}], ['2027-03-01', 0, {}]]);
+  same(safe(b, '2027-03-05'), $(500));
+  same(safe(income(b, '2027-03-05', 700), '2027-03-05'), $(1200));
+  same(e.catchUp(b, '2027-03-05') === b, true);
+});
+
+test('When income varies, all of a bill is set aside once it is due within 30 days', () => {
+  const b = withBill(varying(), { name: 'Rent', amount: $(300), next: '2027-02-12' });
+  const at = day => [safe(b, day), e.setAside(e.catchUp(b, day), day), e.billList(b, day)[0].setAside, e.billList(b, day)[0].waits];
+  same(at('2027-01-12'), [$(500), 0, 0, '2027-01-13']);
+  same(at('2027-01-13'), [$(200), $(300), $(300), null]);
+  // The one after it is due in 28 days by then.
+  same(at('2027-02-12'), [$(-100), $(600), $(300), null]);
+  const paid = e.settleBill(b, 'Rent', { paid: '2027-02-12' });
+  same(safe(paid, '2027-02-12'), $(-100));
+  same(safe(e.settleBill(b, 'Rent', { paid: '2027-02-12', skipped: true }), '2027-02-12'), $(200));
+});
+
+test('When income varies, late, weekly and early-paid bills count exactly once', () => {
+  const late = withBill(varying(), { name: 'Tires', amount: $(200), next: '2027-01-11', repeat: 'once' });
+  same(safe(late, '2027-03-20'), $(300));
+  const weekly = withBill(varying(), { name: 'Class', amount: $(10), next: '2027-01-12', repeat: 'week' });
+  same(safe(weekly, '2027-01-10'), $(500 - 50));
+  const early = withBill(varying(), { name: 'Tax', amount: $(100), next: '2027-04-15', repeat: 'once' });
+  same(safe(early, '2027-01-10'), $(500));
+  same(safe(e.settleBill(early, 'Tax', { paid: '2027-01-10' }), '2027-01-10'), $(400));
+  same(safe(e.settleBill(early, 'Tax', { paid: '2027-01-10' }), '2027-04-20'), $(400));
+});
+
+test('When income varies, the amount per day covers 30 days, and categories hold money monthly', () => {
+  same([30, 1666], (s => [s.days, s.perDay])(e.summary(varying(), '2027-01-30')));
+  const b = hold(varying(), 'health', 80);
+  same(safe(spend(b, '2027-01-11', 30, 'health'), '2027-01-31'), $(420));
+  same(safe(spend(b, '2027-01-11', 30, 'health'), '2027-02-01'), $(390));
+});
+
+test('Switching to income that varies and back keeps every cent', () => {
+  let b = budget({
+    accounts: saving($(1000), $(200)),
+    goals: [{ id: 'trip', name: 'Trip', target: null, start: 0, perPaycheck: $(50) }],
+  });
+  b = e.catchUp(withBill(b, { name: 'Rent', amount: $(1400), next: '2027-02-05' }), '2027-01-22');
+  const inHand = $(500 + 3600 - 400);
+  same(safe(b, '2027-01-22'), inHand - $(1400));
+  const v = e.makeVarying(b, '2027-01-22');
+  same([v.accounts[0].perPaycheck, v.goals[0].perPaycheck, e.nextPayday(v)], [0, 0, '2027-02-01']);
+  same(e.savingsSummary(v).total, e.savingsSummary(b).total);
+  same(safe(v, '2027-01-22'), inHand - $(1400));
+  same([e.startedWithMoney(v), e.startedWithMoney(e.catchUp(v, '2027-02-01'))], [true, false]);
+  const back = e.makeRegular(e.catchUp(v, '2027-02-01'), { amount: $(1800), payday: '2027-02-05' });
+  same(back.pay, { amount: $(1800), slot: '2027-02-05', date: null, once: null });
+  same(safe(back, '2027-02-01'), inHand - $(1400));
+  same(safe(back, '2027-02-05'), inHand - $(1400) + $(1800) - $(700));
+});
+
+test('Pay periods never share an id, even when a payday moves back', () => {
+  let b = e.catchUp(e.changePaycheck(budget(), { amount: $(1800), date: '2027-01-07', only: true }), '2027-01-07');
+  b = e.catchUp(e.changePaycheck(b, { amount: $(1800), date: '2027-01-08', only: false }), '2027-01-08');
+  b = e.catchUp(e.makeVarying(b, '2027-01-08'), '2027-02-01');
+  b = e.catchUp(e.makeRegular(b, { amount: $(1), payday: '2027-02-02' }), '2027-03-20');
+  same(new Set(b.periods.map(p => p.id)).size, b.periods.length);
+});
+
 // ---------- Wealth ----------
 
 const wealth = (...checkIns) => budget({
@@ -540,7 +613,7 @@ test('Balances to fill in come before the backup, so they are in it', () => {
 
 // ---------- Nothing goes missing ----------
 
-test('Every cent is accounted for across 300 made-up budgets', () => {
+for (const mode of ['regular', 'varying', 'switching']) test(`Every cent is accounted for across 300 made-up budgets, ${mode} income`, () => {
   let seed = 7;
   const random = max => { seed = (seed * 16807) % 2147483647; return seed % max; };
   const repeats = Object.keys(e.REPEATS);
@@ -548,9 +621,14 @@ test('Every cent is accounted for across 300 made-up budgets', () => {
   for (let run = 0; run < 300; run++) {
     let b = budget({ accounts: [...saving(0, random(30000)), ...saving(0, random(9000), 'travel')] });
     let day = '2027-01-01';
+    if (mode === 'varying') b = e.makeVarying(b, day);
     for (let step = 0; step < 40; step++) {
       day = addDays(day, random(6));
       b = e.catchUp(b, day);
+      if (mode === 'switching' && random(8) === 0) {
+        b = b.pay.varies ? e.makeRegular(b, { amount: random(200000), payday: addDays(day, 1 + random(14)) })
+          : e.makeVarying(b, day);
+      }
       const action = random(7);
       if (action === 6 && b.payments.length) b = e.unsettleBill(b, b.payments.at(-1).id);
       if (action === 0) b = spend(b, day, random(9000) / 100, random(2) ? 'fun' : 'health');
@@ -576,7 +654,7 @@ test('Every cent is accounted for across 300 made-up budgets', () => {
       const s = e.summary(b, day);
       const inBank = total(b.periods) + total(b.extras) - total(b.purchases) - total(b.payments)
         - total(b.periods, p => total(Object.values(p.saving), x => x)) - total(b.moves);
-      const planned = s.safe + e.setAside(b) + total(s.held, h => h.left);
+      const planned = s.safe + e.setAside(b, day) + total(s.held, h => h.left);
       if (planned !== inBank) throw new Error(`Run ${run}, step ${step}: ${planned} is not ${inBank}`);
       const saved = total(b.periods, p => total(Object.values(p.saving), x => x)) + total(b.moves);
       if (e.savingsSummary(b).total !== saved) throw new Error(`Run ${run}, step ${step}: savings are not ${saved}`);

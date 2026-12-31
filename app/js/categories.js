@@ -15,12 +15,18 @@ function note(held) {
     : `${money(held.left)} left of ${money(held.hold)}`;
 }
 
+// When income varies, a pay period is a calendar month.
+const words = budget => (budget.pay.varies
+  ? { each: 'each month', payday: 'on the 1st', every: 'on the 1st of every month' }
+  : { each: 'from each paycheck', payday: 'on payday', every: 'on every payday' });
+
 export function categoriesScreen(budget) {
+  const { each } = words(budget);
   const { held, holding } = summary(budget, today());
   return h('main', { className: 'categories' },
     h('h1', {}, 'Categories'),
-    h('p', { className: 'lead' }, holding ? `${money(holding)} held from each paycheck`
-      : 'A category can hold money from each paycheck, such as $80 for Health.'),
+    h('p', { className: 'lead' }, holding ? `${money(holding)} held ${each}`
+      : `A category can hold money ${each}, such as $80 for Health.`),
     h('a', { className: 'button main', href: '#category' }, 'Add category'),
     h('ul', {}, active(budget).map(c => {
       const own = held.find(x => x.category === c.id);
@@ -33,11 +39,12 @@ export function categoriesScreen(budget) {
 export function categoryScreen(budget, id) {
   const category = active(budget).find(c => c.id === id);
   if (id && !category) return null;
+  const { each, payday, every } = words(budget);
   const others = active(budget).filter(c => c !== category);
   const newId = crypto.randomUUID();
   const change = values => b =>
     saveItem(b, 'categories', { ...b.categories.find(c => c.id === id), ...values });
-  const keep = checkBox({ label: 'Keep what’s left on payday', checked: category?.keep });
+  const keep = checkBox({ label: `Keep what’s left ${payday}`, checked: category?.keep });
 
   const save = async (next, text, undo = null) => {
     leave();
@@ -55,9 +62,9 @@ export function categoryScreen(budget, id) {
             && 'You already have a category with this name',
         }),
         moneyField({
-          label: 'Hold from each paycheck', optional: true,
+          label: `Hold ${each}`, optional: true,
           value: category?.hold ? plainMoney(category.hold) : '',
-          hint: 'Comes out of safe to spend now and on every payday. Leave empty to hold nothing.',
+          hint: `Comes out of safe to spend now and ${every}. Leave empty to hold nothing.`,
         }),
       ],
       extra: [h('div', {}, keep.node,

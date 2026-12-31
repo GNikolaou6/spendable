@@ -28,6 +28,13 @@ All amounts here are made up.
 
 **Paychecks.** One arrives every two weeks by itself. The next one can have a different date or amount without changing the ones after it. A third paycheck in a month is treated like any other.
 
+**Income that varies.** For people who aren't paid every two weeks. Chosen at setup or in Settings, and it can be changed back.
+- Nothing arrives by itself. Income counts on the day it's added, and some of it can go to savings at the same time. Deleting that income takes the savings back too.
+- There are no paychecks to split a bill across, so all of it is set aside once it's due within 30 days. The number can drop on the day a bill gets that close. The Bills tab shows when that will be.
+- The amount per day is safe to spend divided by 30.
+- A category holds its money once a month, on the 1st. What's left then follows the same rules as on payday.
+- Switching clears the amounts saved from each paycheck, because nothing would move them.
+
 **Extra money.** All of it goes to safe to spend on the day it's added.
 
 **Bills.** Each bill is split evenly across the paychecks that arrive after the last time it was due and before it's due again.
