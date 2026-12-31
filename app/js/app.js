@@ -14,6 +14,7 @@ import { settingsScreen } from './settings.js';
 import { setupScreen } from './setup.js';
 import { commit, current, load } from './store.js';
 import { h, toast } from './ui.js';
+import { checkInScreen, holdingScreen, wealthScreen } from './wealth.js';
 
 // `typing` screens aren't redrawn while they're open, so nothing half-typed is lost.
 // A screen draws nothing when what it was about is gone. Then `back` opens instead.
@@ -31,11 +32,16 @@ const SCREENS = {
   goal: { draw: goalScreen, typing: true, back: 'savings' },
   move: { draw: moveScreen, typing: true, back: 'savings' },
   moved: { draw: movedScreen, typing: true, back: 'savings' },
+  wealth: { draw: wealthScreen, tab: 'wealth' },
+  checkin: { draw: checkInScreen, typing: true, back: 'wealth' },
+  holding: { draw: holdingScreen, typing: true, back: 'wealth' },
   settings: { draw: settingsScreen, tab: 'settings' },
   categories: { draw: categoriesScreen, tab: 'settings' },
   category: { draw: categoryScreen, typing: true, back: 'categories' },
 };
-const TABS = { home: 'Home', bills: 'Bills', savings: 'Savings', settings: 'Settings' };
+const TABS = {
+  home: 'Home', bills: 'Bills', savings: 'Savings', wealth: 'Wealth', settings: 'Settings',
+};
 
 const app = document.querySelector('#app');
 let day = today();

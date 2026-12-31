@@ -34,6 +34,14 @@ export const longDate = date => show(date, { weekday: 'long' });
 export const shortDate = (date, from) =>
   show(date, Math.abs(daysBetween(from, date)) > 300 ? { year: 'numeric' } : {});
 
+// Months are 'YYYY-MM'.
+export const monthOf = date => date.slice(0, 7);
+
+// 'January 2027'
+export const monthName = month => show(`${month}-01`, { month: 'long', day: undefined, year: 'numeric' });
+
+export const addMonthsTo = (month, months) => monthOf(addMonths(`${month}-01`, months));
+
 // `day` is the day of the month to aim for. A bill due on the 31st falls on the
 // last day of shorter months and returns to the 31st afterwards.
 export function addMonths(date, months, day = parts(date)[2]) {

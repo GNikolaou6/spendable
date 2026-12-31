@@ -461,6 +461,61 @@ test('A budget from before accounts keeps every number', () => {
   same(e.upgrade(null), null);
 });
 
+// ---------- Wealth ----------
+
+const wealth = (...checkIns) => budget({
+  holdings: ['ira', 'fund'].map(id => ({ id, name: id, kind: 'investing', removed: false }))
+    .concat({ id: 'loan', name: 'loan', kind: 'owed', removed: false }),
+  checkIns: checkIns.map(([id, amounts]) => ({ id, amounts })),
+});
+
+test('Wealth is what is owned minus what is owed, compared with the month before', () => {
+  const [first, second] = e.wealthMonths(wealth(
+    ['2027-01', { ira: $(9500), fund: $(3000), loan: $(2000) }],
+    ['2026-12', { ira: $(9000), fund: $(3000), loan: $(2000) }]));
+  same([first.id, first.total, first.before], ['2026-12', $(10000), null]);
+  same([second.total, second.change, second.part, second.before], [$(10500), $(500), 0.05, '2026-12']);
+  same(e.wealthMonths(budget()), []);
+});
+
+test('A skipped month compares with the last one filled in', () => {
+  const months = e.wealthMonths(wealth(['2026-10', { ira: 100 }], ['2027-01', { ira: 50 }]));
+  same([months[1].before, months[1].change, months[1].part], ['2026-10', -50, -0.5]);
+});
+
+test('There is no percentage from zero or from owing more than is owned', () => {
+  const part = before => e.wealthMonths(wealth(['2026-12', before], ['2027-01', { ira: 100 }]))[1].part;
+  same([part({ ira: 0 }), part({ loan: 500 })], [null, null]);
+});
+
+test('Accounts that only one month counts are pointed out', () => {
+  const [, month] = e.wealthMonths(wealth(['2026-12', { ira: 1, loan: 1 }], ['2027-01', { ira: 1, fund: 5 }]));
+  same([month.added, month.gone], [['fund'], ['loan']]);
+});
+
+test('The month to fill in is the one ending nearest, with a reminder around its end', () => {
+  same(['2027-01-15', '2027-01-16', '2027-01-31'].map(e.wealthMonth), ['2026-12', '2027-01', '2027-01']);
+  const due = (b, days) => days.map(day => e.wealthDue(b, day));
+  const b = wealth(['2026-12', { ira: 1 }]);
+  same(due(b, ['2027-01-03', '2027-01-30', '2027-01-31', '2027-02-07', '2027-02-08']),
+    [null, null, '2027-01', '2027-01', null]);
+  same(due(wealth(), ['2027-01-31']), [null]);
+});
+
+test('Wealth never changes savings or safe to spend', () => {
+  const plain = budget({ accounts: saving($(1000), $(200)) });
+  const more = { ...plain, checkIns: [{ id: '2027-01', amounts: { main: $(5000) } }] };
+  same(safe(more, '2027-01-25'), safe(plain, '2027-01-25'));
+  same(e.savingsSummary(more), e.savingsSummary(plain));
+});
+
+test('A budget from before wealth gets an empty one, and an upgraded one stays as it is', () => {
+  const { holdings, checkIns, ...old } = budget({ accounts: saving($(1000), $(200)) });
+  same(e.upgrade(old), { ...old, holdings: [], checkIns: [] });
+  const now = wealth(['2027-01', { ira: 1 }]);
+  same(e.upgrade(now) === now, true);
+});
+
 // ---------- Nothing goes missing ----------
 
 test('Every cent is accounted for across 300 made-up budgets', () => {

@@ -24,11 +24,15 @@
 //               the savings account that changed. Moving between two goals changes none,
 //               and makes two parts with the same `move`. `outside` never touched safe
 //               to spend, such as interest.
+//   holdings    [{ id, name, kind, removed }]  accounts that only count toward wealth, such
+//               as retirement. `kind` is one of KINDS. What is 'owed' is subtracted.
+//   checkIns    [{ id, amounts }]  one per month, with the month as its id: '2027-01'.
+//               `amounts` is what each holding or savings account held at its end.
 //   backedUp    when a backup was last saved, if ever
 //
 // When this changes, `upgrade` and the checks in backup.js have to change too.
 
-import { addDays, addMonths, daysBetween } from './dates.js';
+import { addDays, addMonths, addMonthsTo, daysBetween, monthOf } from './dates.js';
 
 export const PAY_EVERY = 14;
 export const REMIND_DAYS = 3;
@@ -42,6 +46,8 @@ export const REPEATS = {
   sixMonths: { months: 6 },
   year: { months: 12 },
 };
+
+export const KINDS = ['bank', 'retirement', 'investing', 'other', 'owed'];
 
 const sum = (list, pick) => list.reduce((total, item) => total + pick(item), 0);
 const added = amounts => sum(Object.values(amounts), amount => amount);
@@ -63,12 +69,20 @@ export function startBudget({ today, onHand, payAmount, payday, categories = [] 
     accounts: [],
     goals: [],
     moves: [],
+    holdings: [],
+    checkIns: [],
   };
 }
 
-// Budgets saved before there could be several savings accounts had one total instead.
+// Brings a budget saved by an earlier version up to date.
 export function upgrade(budget) {
-  if (!budget || !('savings' in budget)) return budget;
+  if (!budget) return budget;
+  const now = 'savings' in budget ? withAccounts(budget) : budget;
+  return 'holdings' in now ? now : { ...now, holdings: [], checkIns: [] };
+}
+
+// Before there could be several savings accounts, there was one total.
+function withAccounts(budget) {
   const { savings: { opening, perPaycheck }, ...rest } = budget;
   const id = 'savings';
   const used = opening !== 0 || perPaycheck !== 0 || rest.goals.length > 0 || rest.moves.length > 0;
@@ -404,4 +418,41 @@ export function moveList(budget) {
     const place = part => (part ? part.goal ?? 'general' : other);
     return { id: move, date, amount: Math.abs(amount), from: place(out), to: place(into), account, i };
   }).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.i - a.i));
+}
+
+// ---------- Wealth ----------
+
+// How much an amount changed, and as a part of what it was. There's no such part when
+// it started at nothing or below.
+export const difference = (before, now) =>
+  ({ change: now - before, part: before > 0 ? (now - before) / before : null });
+
+// Every month that was filled in, oldest first, compared with the one filled in before
+// it. `added` and `gone` are the accounts that only one of the two counts.
+export function wealthMonths(budget) {
+  const owed = new Set(budget.holdings.filter(a => a.kind === 'owed').map(a => a.id));
+  const months = [...budget.checkIns].sort((a, b) => (a.id < b.id ? -1 : 1)).map(({ id, amounts }) => ({
+    id, amounts, total: sum(Object.entries(amounts), ([key, amount]) => (owed.has(key) ? -amount : amount)),
+  }));
+  return months.map(({ id, amounts, total }, i) => {
+    const before = months[i - 1];
+    if (!before) return { id, total, before: null, change: 0, part: null, added: [], gone: [] };
+    return {
+      id, total, before: before.id, ...difference(before.total, total),
+      added: Object.keys(amounts).filter(key => !(key in before.amounts)),
+      gone: Object.keys(before.amounts).filter(key => !(key in amounts)),
+    };
+  });
+}
+
+// The month whose end is nearest.
+export const wealthMonth = today =>
+  (Number(today.slice(8)) <= 15 ? addMonthsTo(monthOf(today), -1) : monthOf(today));
+
+// The month to ask for, from its last day through a week after it. Only for people who
+// already do this.
+export function wealthDue(budget, today) {
+  const near = Number(today.slice(8)) <= 7 || monthOf(addDays(today, 1)) !== monthOf(today);
+  const month = wealthMonth(today);
+  return near && budget.checkIns.length > 0 && !budget.checkIns.some(c => c.id >= month) ? month : null;
 }

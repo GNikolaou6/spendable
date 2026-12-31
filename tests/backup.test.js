@@ -27,6 +27,10 @@ function full() {
   b = e.moveMoney(b, { id: 'm1', date: DAY, amount: 4000, from: 'safe', to: 'trip', account: 'travel' });
   b = e.moveMoney(b, { id: 'm3', date: DAY, amount: 500, from: 'trip', to: 'general' });
   b = e.matchBank(b, { id: 'm2', date: DAY, account: 'main', balance: 80000 });
+  b = e.saveItem(b, 'holdings', { id: 'ira', name: 'IRA', kind: 'retirement', removed: false });
+  b = e.saveItem(b, 'holdings', { id: 'card', name: 'Card', kind: 'owed', removed: true });
+  b = e.saveItem(b, 'checkIns', { id: '2026-12', amounts: { main: 60000, ira: 900000, card: 20000 } });
+  b = e.saveItem(b, 'checkIns', { id: '2027-01', amounts: { main: 80000, ira: 910000 } });
   return e.changePaycheck(b, { amount: 170000, date: '2027-02-04', only: true });
 }
 
@@ -37,13 +41,20 @@ const text = change => {
 };
 // The same kind of file from the first version, which had one savings total.
 const oldText = change => {
-  const { accounts, ...budget } = full();
+  const { accounts, holdings, checkIns, ...budget } = full();
   const file = { app: 'spendable', version: 1, saved: DAY, budget: {
     ...budget,
     savings: { opening: 30000, perPaycheck: 20000 },
     periods: budget.periods.map(p => ({ ...p, saving: p.id === 'start' ? 0 : 20000 })),
     moves: budget.moves.map(({ account, ...move }) => move),
   } };
+  change?.(file);
+  return JSON.stringify(file);
+};
+// And from the second version, which had no wealth.
+const middleText = change => {
+  const { holdings, checkIns, ...budget } = full();
+  const file = { app: 'spendable', version: 2, saved: DAY, budget };
   change?.(file);
   return JSON.stringify(file);
 };
@@ -58,7 +69,7 @@ test('Other files and cut-off backups are refused', () => {
   for (const bad of ['', 'hello', '[]', 'null', '{}', '{"app":"other"}', whole.slice(0, -1), whole.slice(0, 200)]) {
     same('problem' in readBackup(bad), true);
   }
-  same(readBackup(text(f => { f.version = 3; })).problem.includes('newer'), true);
+  same(readBackup(text(f => { f.version = 4; })).problem.includes('newer'), true);
 });
 
 test('A backup whose parts do not agree is refused', () => {
@@ -68,6 +79,9 @@ test('A backup whose parts do not agree is refused', () => {
   same(refused(f => { f.budget.moves[0].account = 'gone'; }), true);
   same(refused(f => { f.budget.moves[0].account = null; }), true);
   same(refused(f => { f.budget.periods[1].saving = { gone: 1 }; }), true);
+  same(refused(f => { f.budget.checkIns[0].amounts.gone = 1; }), true);
+  same(refused(f => { f.budget.checkIns[0].id = '2027-13'; }), true);
+  same(refused(f => { f.budget.holdings[0].id = 'main'; f.budget.checkIns = []; }), true);
   same(refused(f => { f.budget.periods = []; }), true);
   same(refused(f => { f.budget.periods.reverse(); }), true);
   same(refused(f => { f.budget.categories.forEach(c => { c.removed = true; }); }), true);
@@ -82,8 +96,12 @@ test('A backup from before accounts restores with the same totals', () => {
   same(old.accounts.length, 1);
 });
 
+test('A backup from before wealth restores with everything else the same', () => {
+  same(readBackup(middleText()).budget, { ...full(), holdings: [], checkIns: [] });
+});
+
 // Changes every single value in the file, one at a time, to something wrong.
-for (const [kind, make] of [['', text], [' from before accounts', oldText]]) test(`Any one damaged value in a backup${kind} is refused, or the app still works with it`, () => {
+for (const [kind, make] of [['', text], [' from before accounts', oldText], [' from before wealth', middleText]]) test(`Any one damaged value in a backup${kind} is refused, or the app still works with it`, () => {
   const places = [];
   const walk = (node, path) => {
     for (const key of Object.keys(node)) {
@@ -108,6 +126,7 @@ for (const [kind, make] of [['', text], [' from before accounts', oldText]]) tes
       const saved = e.savingsSummary(b);
       const numbers = [s.safe, s.perDay, s.spent, e.setAside(b), saved.total, saved.general,
         ...saved.accounts.map(a => a.balance),
+        ...e.wealthMonths(b).flatMap(m => [m.total, m.change]),
         ...saved.goals.map(g => g.saved), ...s.held.map(x => x.left), ...e.moveList(b).map(m => m.amount)];
       if (!numbers.every(Number.isSafeInteger)) {
         throw new Error(`${path.join('.')} = ${JSON.stringify(bad)} was accepted and gives ${numbers}`);
