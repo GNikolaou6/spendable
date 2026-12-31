@@ -5,13 +5,14 @@ import { catchUp } from './engine.js';
 import { expenseScreen, extraScreen } from './entry.js';
 import { expensesScreen } from './expenses.js';
 import { homeScreen } from './home.js';
+import { hasLanguage, language, t } from './language.js';
 import { keepOffline } from './offline.js';
 import { onMove, route } from './route.js';
 import {
   accountScreen, goalScreen, movedScreen, moveScreen, savingsScreen,
 } from './savings.js';
 import { settingsScreen } from './settings.js';
-import { setupScreen } from './setup.js';
+import { languageScreen, setupScreen } from './setup.js';
 import { commit, current, load } from './store.js';
 import { h, toast } from './ui.js';
 import { checkInScreen, holdingScreen, wealthScreen } from './wealth.js';
@@ -40,14 +41,15 @@ const SCREENS = {
   category: { draw: categoryScreen, typing: true, back: 'categories' },
 };
 const TABS = {
-  home: 'Home', bills: 'Bills', savings: 'Savings', wealth: 'Wealth', settings: 'Settings',
+  home: t`Home`, bills: t`Bills`, savings: t`Savings`, wealth: t`Wealth`, settings: t`Settings`,
 };
 
 const app = document.querySelector('#app');
 let day = today();
 let open = null;
+let pickedLanguage = hasLanguage;
 
-const tabs = active => h('nav', { 'aria-label': 'Main' },
+const tabs = active => h('nav', { 'aria-label': t`Main` },
   Object.entries(TABS).map(([id, name]) => h('a', {
     href: `#${id}`, ...(id === active && { 'aria-current': 'page' }),
   }, h('span', { className: `icon ${id}`, 'aria-hidden': 'true' }), name)));
@@ -55,8 +57,14 @@ const tabs = active => h('nav', { 'aria-label': 'Main' },
 function draw() {
   const budget = current();
   if (!budget) {
-    if (open !== 'setup') app.replaceChildren(setupScreen());
-    open = 'setup';
+    const first = pickedLanguage ? 'setup' : 'language';
+    if (open !== first) {
+      app.replaceChildren(pickedLanguage ? setupScreen() : languageScreen(() => {
+        pickedLanguage = true;
+        draw();
+      }));
+    }
+    open = first;
     return;
   }
   const { screen, id } = route();
@@ -84,13 +92,15 @@ const checkDay = () => {
   if (!document.hidden && today() !== day) newDay();
 };
 
+document.documentElement.lang = language;
+
 // Shown by start.js if the app gets no further than this.
 document.querySelector('#loading').dataset.step = 'budget';
 
 try {
   await load({
     changed: draw,
-    failed: () => toast('That didn’t save, so it was undone. Please try again.'),
+    failed: () => toast(t`That didn’t save, so it was undone. Please try again.`),
   });
   onMove(() => {
     draw();
@@ -107,7 +117,7 @@ try {
 } catch (error) {
   console.error(error);
   app.replaceChildren(h('main', { className: 'home opening' },
-    h('h1', {}, 'Your budget couldn’t be opened'),
-    h('p', { className: 'label' }, 'It hasn’t been erased. Close other Spendable windows, then reload this page. Private windows may not allow saving.'),
-    h('p', { className: 'hint' }, `Details: ${error}`)));
+    h('h1', {}, t`Your budget couldn’t be opened`),
+    h('p', { className: 'label' }, t`It hasn’t been erased. Close other Spendable windows, then reload this page. Private windows may not allow saving.`),
+    h('p', { className: 'hint' }, t`Details: ${error}`)));
 }

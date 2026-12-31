@@ -1,5 +1,6 @@
 // Opening without internet, new versions, and installing.
 
+import { t } from './language.js';
 import { h } from './ui.js';
 
 const CHECK_EVERY = 60 * 60 * 1000;
@@ -16,8 +17,8 @@ export const updateCard = () => ready && h('button', {
     ready();
   },
 }, h('span', { className: 'row' },
-  h('span', {}, 'Update Spendable'),
-  h('small', {}, 'A new version is ready. Your budget stays as it is.')));
+  h('span', {}, t`Update Spendable`),
+  h('small', {}, t`A new version is ready. Your budget stays as it is.`)));
 
 // `changed` runs when there's a new version to show.
 export async function keepOffline(changed) {
@@ -96,17 +97,17 @@ const installed = () => navigator.standalone || matchMedia('(display-mode: stand
 // Only Apple's browsers have this. Their installed apps don't share data with the browser.
 const apple = 'standalone' in navigator;
 
-const APPLE_STEPS = 'Tap the Share button, then Add to Home Screen.';
+const APPLE_STEPS = t`Tap the Share button, then Add to Home Screen.`;
 
 // Shown at setup, so nobody enters everything twice.
 export const installFirst = () => apple && !installed() && h('p', { className: 'hint' },
-  `On an iPhone or iPad, install the app before you start. ${APPLE_STEPS} The installed app keeps its own budget.`);
+  t`On an iPhone or iPad, install the app before you start. ${APPLE_STEPS} The installed app keeps its own budget.`);
 
 export function installSection() {
   if (installed()) return null;
   return h('section', {},
-    h('h2', {}, 'Install'),
-    h('p', { className: 'hint' }, 'Gives Spendable its own icon. It also works without internet.'),
+    h('h2', {}, t`Install`),
+    h('p', { className: 'hint' }, t`Gives Spendable its own icon. It also works without internet.`),
     installPrompt ? h('button', {
       type: 'button',
       async onclick(event) {
@@ -115,8 +116,8 @@ export function installSection() {
         installPrompt = null;
         await prompt.prompt();
       },
-    }, 'Install Spendable')
+    }, t`Install Spendable`)
       : h('p', { className: 'hint' }, apple
-        ? `${APPLE_STEPS} The installed app starts empty, so save a backup here and restore it there.`
-        : 'Open your browser’s menu and choose Install or Add to Home screen.'));
+        ? t`${APPLE_STEPS} The installed app starts empty, so save a backup here and restore it there.`
+        : t`Open your browser’s menu and choose Install or Add to Home screen.`));
 }

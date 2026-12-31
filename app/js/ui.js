@@ -1,5 +1,6 @@
 // Small pieces shared by the screens. Text is always added as text, never as HTML.
 
+import { t } from './language.js';
 import { parseMoney } from './money.js';
 import { isDate } from './dates.js';
 
@@ -55,8 +56,8 @@ export const moneyField = ({
   read(text) {
     if (optional && !text.trim()) return { value: null };
     const amount = parseMoney(text, { largest });
-    if (amount === null) return { problem: 'Enter an amount, such as 1,250 or 45.50' };
-    if (positive && !amount) return { problem: 'Enter an amount above zero' };
+    if (amount === null) return { problem: t`Enter an amount, such as 1,250 or 45.50` };
+    if (positive && !amount) return { problem: t`Enter an amount above zero` };
     return { value: amount, problem: check?.(amount) };
   },
 });
@@ -65,7 +66,7 @@ export const dateField = ({ label, hint, value = '', min, max, outside }) => fie
   label, hint,
   input: h('input', { type: 'date', value, min, max }),
   read(text) {
-    if (!isDate(text)) return { problem: 'Pick a date' };
+    if (!isDate(text)) return { problem: t`Pick a date` };
     if (text < min || text > max) return { problem: outside };
     return { value: text };
   },
@@ -99,7 +100,7 @@ export function checkBox({ label, checked = false }) {
 // The top of a screen that opens over another one.
 export const titleBar = (title, cancel) => h('header', {},
   h('h1', {}, title),
-  h('button', { type: 'button', className: 'plain', onclick: cancel }, 'Cancel'));
+  h('button', { type: 'button', className: 'plain', onclick: cancel }, t`Cancel`));
 
 // A form that checks every field, moves to the first problem, and runs once.
 export function form({ fields, extra = [], button, submit }) {
@@ -126,7 +127,7 @@ export function form({ fields, extra = [], button, submit }) {
 }
 
 // Asks before something that can't be undone.
-export function ask({ title, text, yes, no = 'Cancel' }) {
+export function ask({ title, text, yes, no = t`Cancel` }) {
   return new Promise(resolve => {
     const dialog = h('dialog', { 'aria-labelledby': 'ask-title' },
       h('h2', { id: 'ask-title' }, title), h('p', {}, text),

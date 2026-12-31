@@ -2,7 +2,7 @@
 
 A small budgeting app that answers one question: **how much can I safely spend until payday?**
 
-It runs in the browser, works offline, and can be installed on a phone or computer. There is no account and no server. Your budget is saved only on the device you use, never in this project.
+It's in English and Latin American Spanish. It runs in the browser, works offline, and can be installed on a phone or computer. There is no account and no server. Your budget is saved only on the device you use, never in this project.
 
 ## How it works
 
@@ -14,6 +14,7 @@ You enter your paycheck, bills and savings once. If your income varies, you add 
 |---|---|
 | `app/` | The app itself. Only this folder is published. |
 | `app/js/engine.js` | Every money rule, kept apart from the screens |
+| `app/js/es.js` | The Spanish for every text. The English is written where it's used. |
 | `app/sw.js` | Keeps a copy of the app on the device for offline use. New files must be added to its list. |
 | `publish/stamp.py` | Marks the offline copy, so a phone never mixes files from two versions |
 | `tests/` | Checks for the money rules |

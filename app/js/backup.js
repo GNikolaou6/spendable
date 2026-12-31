@@ -3,6 +3,7 @@
 
 import { isDate } from './dates.js';
 import { KINDS, nextPayday, REPEATS, upgrade } from './engine.js';
+import { t } from './language.js';
 
 // 1 had one savings total instead of accounts. 2 had no wealth. 3 had only regular paychecks.
 const VERSION = 4;
@@ -88,14 +89,14 @@ export function readBackup(text) {
     file = null;
   }
   if (!isObject(file) || file.app !== 'spendable') {
-    return { problem: 'That file isn’t a Spendable backup, or it’s damaged. Nothing was changed.' };
+    return { problem: t`That file isn’t a Spendable backup, or it’s damaged. Nothing was changed.` };
   }
   if (Number.isInteger(file.version) && file.version > VERSION) {
-    return { problem: 'That backup is from a newer version. Reload this page, then try again.' };
+    return { problem: t`That backup is from a newer version. Reload this page, then try again.` };
   }
   const budget = upgraded(file);
   if (![1, 2, 3, VERSION].includes(file.version) || !date(file.saved) || !looksRight(budget) || !fitsTogether(budget)) {
-    return { problem: 'That backup is damaged. Nothing was changed.' };
+    return { problem: t`That backup is damaged. Nothing was changed.` };
   }
   return { budget, saved: file.saved };
 }

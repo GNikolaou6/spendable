@@ -92,7 +92,9 @@ test('Other files and cut-off backups are refused', () => {
   for (const bad of ['', 'hello', '[]', 'null', '{}', '{"app":"other"}', whole.slice(0, -1), whole.slice(0, 200)]) {
     same('problem' in readBackup(bad), true);
   }
-  same(readBackup(text(f => { f.version = 5; })).problem.includes('newer'), true);
+  const problem = change => readBackup(text(change)).problem;
+  same(problem(f => { f.version = 5; }) === problem(f => { f.version = 0; }), false);
+  same(problem(f => { f.version = 5; }) === problem(f => { f.version = 500; }), true);
 });
 
 test('A backup whose parts do not agree is refused', () => {
