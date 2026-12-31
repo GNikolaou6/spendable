@@ -5,7 +5,7 @@ import {
 } from './engine.js';
 import { restoreButton, saveBackup } from './files.js';
 import { language, LANGUAGES, setLanguage, t } from './language.js';
-import { CURRENCIES, currencyNow, money, plainMoney } from './money.js';
+import { currencyNow, money, plainMoney } from './money.js';
 import { installSection, updateCard } from './offline.js';
 import { PAY_NAMES, paycheckForm, pickForm } from './setup.js';
 import { commit, current } from './store.js';
