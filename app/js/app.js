@@ -78,6 +78,9 @@ const checkDay = () => {
   if (!document.hidden && today() !== day) newDay();
 };
 
+// Shown by start.js if the app gets no further than this.
+document.querySelector('#loading').dataset.step = 'budget';
+
 try {
   await load({
     changed: draw,
@@ -99,5 +102,6 @@ try {
   console.error(error);
   app.replaceChildren(h('main', { className: 'home opening' },
     h('h1', {}, 'Your budget couldn’t be opened'),
-    h('p', { className: 'label' }, 'It hasn’t been erased. Close other Spendable windows, then reload this page. Private windows may not allow saving.')));
+    h('p', { className: 'label' }, 'It hasn’t been erased. Close other Spendable windows, then reload this page. Private windows may not allow saving.'),
+    h('p', { className: 'hint' }, `Details: ${error}`)));
 }
