@@ -3,6 +3,7 @@
 import { h, toast } from './ui.js';
 
 const CHECK_EVERY = 60 * 60 * 1000;
+const RETRY_AFTER = [2000, 10000, 60000];
 
 export async function keepOffline() {
   const workers = navigator.serviceWorker;
@@ -18,28 +19,47 @@ export async function keepOffline() {
     worker.postMessage('update');
   };
 
-  const registration = await workers.register('sw.js', { updateViaCache: 'none' });
+  let registration;
+  let failures = 0;
+  const retry = () => {
+    if (failures < RETRY_AFTER.length) setTimeout(start, RETRY_AFTER[failures++]);
+  };
+  const watch = worker => {
+    if (!worker) return;
+    worker.onstatechange = () => {
+      // Without a controller this is the first visit, not a new version.
+      if (worker.state === 'installed' && workers.controller) {
+        toast('A new version is ready', { label: 'Update', run: () => update(worker) });
+      }
+      // The first copy was cut short, for example by a lost connection.
+      if (worker.state === 'redundant' && !registration.active) retry();
+    };
+  };
+  async function start() {
+    try {
+      registration = await workers.register('sw.js', { updateViaCache: 'none' });
+    } catch (error) {
+      console.error(error);
+      retry();
+      return;
+    }
+    watch(registration.installing);
+    registration.onupdatefound = () => watch(registration.installing);
+  }
+
+  await start();
   // The app was only just opened, so nothing is half-typed yet.
-  if (registration.waiting && workers.controller) {
+  if (registration?.waiting && workers.controller) {
     update(registration.waiting);
     return;
   }
-
-  const watch = worker => worker?.addEventListener('statechange', () => {
-    // Without a controller this is the first visit, not a new version.
-    if (worker.state === 'installed' && workers.controller) {
-      toast('A new version is ready', { label: 'Update', run: () => update(worker) });
-    }
-  });
-  watch(registration.installing);
-  registration.addEventListener('updatefound', () => watch(registration.installing));
 
   // An installed app can stay open for days.
   let checked = Date.now();
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || Date.now() - checked < CHECK_EVERY) return;
     checked = Date.now();
-    registration.update().catch(() => {});
+    registration?.update().catch(() => {});
   });
 }
 
