@@ -4,6 +4,8 @@
 // updates at once. Saving then applies the same function to the stored copy, so two
 // open windows can't overwrite each other's changes.
 
+import { upgrade } from './engine.js';
+
 const DATABASE = 'spendable';
 const TABLE = 'app';
 const KEY = 'budget';
@@ -39,7 +41,7 @@ async function stored(change = null) {
     let result = null;
     const request = table.get(KEY);
     request.onsuccess = () => {
-      result = request.result ?? null;
+      result = upgrade(request.result ?? null);
       if (!change) return;
       try {
         result = change(result);

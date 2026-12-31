@@ -6,23 +6,27 @@
 //   pay         { amount, slot, date, once }  the next paycheck. `slot` is its regular
 //               date; `date` and `once` are a different date or amount for this one only.
 //   periods     [{ id, date, amount, saving, split, holds }]  one per paycheck that has
-//               arrived, oldest first. `holds` is filled in when the period closes, so
-//               later changes to a category can't rewrite the past.
+//               arrived, oldest first. `saving` is how much went to each savings
+//               account and `split` how much of it was for each goal. `holds` is filled
+//               in when the period closes, so later changes to a category can't rewrite
+//               the past.
 //   extras      [{ id, date, amount }]
 //   purchases   [{ id, date, amount, category }]  called expenses on screen
 //   categories  [{ id, name, hold, keep, removed }]
 //   bills       [{ id, name, amount, repeat, day, next, from }]  `next` is the earliest
 //               date not paid yet; paychecks from `from` until then share it.
 //   payments    [{ id, bill, name, amount, due, from, paid, skipped }]
-//   savings     { opening, perPaycheck }
-//   goals       [{ id, name, target, start, perPaycheck, removed }]
-//   moves       [{ id, move, date, amount, goal, outside }]  money into (+) or out of (−)
-//               a goal, or General savings when `goal` is null. Moving between two goals
-//               makes two parts with the same `move`. `outside` never touched safe to
-//               spend, such as interest.
+//   accounts    [{ id, name, opening, perPaycheck, removed }]  savings accounts
+//   goals       [{ id, name, target, start, perPaycheck, removed }]  shares of all the
+//               savings together, whichever accounts they're in
+//   moves       [{ id, move, date, amount, goal, account, outside }]  money into (+) or
+//               out of (−) a goal, or General savings when `goal` is null. `account` is
+//               the savings account that changed. Moving between two goals changes none,
+//               and makes two parts with the same `move`. `outside` never touched safe
+//               to spend, such as interest.
 //   backedUp    when a backup was last saved, if ever
 //
-// When this changes, the checks in backup.js have to change too.
+// When this changes, `upgrade` and the checks in backup.js have to change too.
 
 import { addDays, addMonths, daysBetween } from './dates.js';
 
@@ -40,6 +44,7 @@ export const REPEATS = {
 };
 
 const sum = (list, pick) => list.reduce((total, item) => total + pick(item), 0);
+const added = amounts => sum(Object.values(amounts), amount => amount);
 const last = list => list[list.length - 1];
 
 // ---------- Paydays ----------
@@ -49,15 +54,30 @@ export const nextPayday = budget => budget.pay.date ?? budget.pay.slot;
 export function startBudget({ today, onHand, payAmount, payday, categories = [] }) {
   return {
     pay: { amount: payAmount, slot: payday, date: null, once: null },
-    periods: [{ id: 'start', date: today, amount: onHand, saving: 0, split: {}, holds: null }],
+    periods: [{ id: 'start', date: today, amount: onHand, saving: {}, split: {}, holds: null }],
     extras: [],
     purchases: [],
     categories,
     bills: [],
     payments: [],
-    savings: { opening: 0, perPaycheck: 0 },
+    accounts: [],
     goals: [],
     moves: [],
+  };
+}
+
+// Budgets saved before there could be several savings accounts had one total instead.
+export function upgrade(budget) {
+  if (!budget || !('savings' in budget)) return budget;
+  const { savings: { opening, perPaycheck }, ...rest } = budget;
+  const id = 'savings';
+  const used = opening !== 0 || perPaycheck !== 0 || rest.goals.length > 0 || rest.moves.length > 0;
+  const alone = part => rest.moves.filter(m => m.move === part.move).length === 1;
+  return {
+    ...rest,
+    accounts: used ? [{ id, name: 'Savings account', opening, perPaycheck, removed: false }] : [],
+    periods: rest.periods.map(p => ({ ...p, saving: p.saving === 0 ? {} : { [id]: p.saving } })),
+    moves: rest.moves.map(m => ({ ...m, account: alone(m) ? id : null })),
   };
 }
 
@@ -65,19 +85,22 @@ const holdsNow = budget => Object.fromEntries(
   budget.categories.filter(c => !c.removed && c.hold > 0)
     .map(c => [c.id, { hold: c.hold, keep: Boolean(c.keep) }]));
 
+// What each account or goal in the list gets from a paycheck.
+const perPaycheckNow = list => Object.fromEntries(
+  list.filter(i => !i.removed && i.perPaycheck > 0).map(i => [i.id, i.perPaycheck]));
+
 // Adds every paycheck that has arrived since the app was last open. Running it
 // twice changes nothing.
 export function catchUp(budget, today) {
   let { pay, periods } = budget;
   while ((pay.date ?? pay.slot) <= today) {
     const closing = { ...last(periods), holds: holdsNow(budget) };
-    const goals = budget.goals.filter(g => !g.removed && g.perPaycheck > 0);
     periods = [...periods.slice(0, -1), closing, {
       id: `pay-${pay.slot}`,
       date: pay.date ?? pay.slot,
       amount: pay.once ?? pay.amount,
-      saving: budget.savings.perPaycheck,
-      split: Object.fromEntries(goals.map(g => [g.id, g.perPaycheck])),
+      saving: perPaycheckNow(budget.accounts),
+      split: perPaycheckNow(budget.goals),
       holds: null,
     }];
     pay = { ...pay, slot: addDays(pay.slot, PAY_EVERY), date: null, once: null };
@@ -258,7 +281,7 @@ export function periodResults(budget) {
     for (const p of budget.purchases.filter(inside)) {
       spentBy[p.category] = (spentBy[p.category] ?? 0) + p.amount;
     }
-    const spent = sum(Object.values(spentBy), amount => amount);
+    const spent = added(spentBy);
 
     const holds = period.holds ?? holdsNow(budget);
     const held = [...new Set([...Object.keys(holds), ...Object.keys(pots)])].map(id => {
@@ -274,7 +297,7 @@ export function periodResults(budget) {
     const extra = sum(budget.extras.filter(inside), e => e.amount);
     const bills = sum(byPayday.filter(s => s.date === period.date), s => s.amount);
     const moved = sum(budget.moves.filter(m => !m.outside && inside(m)), m => m.amount);
-    const saving = period.saving + moved;
+    const saving = added(period.saving) + moved;
     const covered = sum(held, h => Math.min(h.spent, h.hold + h.kept));
     const holding = sum(held, h => h.hold);
     // Money kept in a category that no longer holds any goes back to safe to spend.
@@ -317,8 +340,11 @@ export function summary(budget, today) {
 // ---------- Savings ----------
 
 export function savingsSummary(budget) {
-  const total = budget.savings.opening
-    + sum(budget.periods, p => p.saving) + sum(budget.moves, m => m.amount);
+  const accounts = budget.accounts.filter(a => !a.removed).map(({ id, name, opening, perPaycheck }) => ({
+    id, name, perPaycheck,
+    balance: opening + sum(budget.periods, p => p.saving[id] ?? 0)
+      + sum(budget.moves.filter(m => m.account === id), m => m.amount),
+  }));
   const goals = budget.goals.filter(g => !g.removed).map(g => {
     const saved = g.start
       + sum(budget.periods, p => p.split[g.id] ?? 0)
@@ -328,22 +354,23 @@ export function savingsSummary(budget) {
       progress: g.target ? Math.min(1, Math.max(0, saved / g.target)) : null,
     };
   });
-  const active = budget.goals.filter(g => !g.removed);
+  const total = sum(accounts, a => a.balance);
+  const perPaycheck = sum(accounts, a => a.perPaycheck);
   return {
-    total,
-    goals,
+    total, perPaycheck, accounts, goals,
     general: total - sum(goals, g => g.saved),
-    generalPerPaycheck: budget.savings.perPaycheck - sum(active, g => g.perPaycheck),
+    generalPerPaycheck: perPaycheck - sum(goals, g => g.perPaycheck),
   };
 }
 
-// Moves money between two places: 'safe', 'general' or a goal's id.
-export function moveMoney(budget, { id, date, amount, from, to }) {
+// Moves money between two places: 'safe', 'general' or a goal's id. `account` is where it
+// goes into or comes out of. Money moved within savings stays in the account it's in.
+export function moveMoney(budget, { id, date, amount, from, to, account }) {
   if (from === to) return budget;
   const outside = from !== 'safe' && to !== 'safe';
   const part = (place, signed, end) => ({
     id: `${id}-${end}`, move: id, date, amount: signed,
-    goal: place === 'general' ? null : place, outside,
+    goal: place === 'general' ? null : place, account: outside ? null : account, outside,
   });
   const parts = [];
   if (from !== 'safe') parts.push(part(from, -amount, 'out'));
@@ -351,17 +378,18 @@ export function moveMoney(budget, { id, date, amount, from, to }) {
   return parts.reduce((all, p) => saveItem(all, 'moves', p), budget);
 }
 
-// Makes the savings total equal to the bank's. The difference goes to General savings.
-export function matchBank(budget, { id, date, total }) {
-  const amount = total - savingsSummary(removeItem(budget, 'moves', id)).total;
-  if (!amount) return budget;
-  return saveItem(budget, 'moves', { id, move: id, date, amount, goal: null, outside: true });
+// Makes an account's balance equal to the bank's. The difference goes to General savings.
+export function matchBank(budget, { id, date, account, balance }) {
+  const now = savingsSummary(removeItem(budget, 'moves', id)).accounts.find(a => a.id === account);
+  if (!now || now.balance === balance) return budget;
+  return saveItem(budget, 'moves',
+    { id, move: id, date, amount: balance - now.balance, goal: null, account, outside: true });
 }
 
 export const undoMove = (budget, id) =>
   ({ ...budget, moves: budget.moves.filter(m => m.move !== id) });
 
-// Every move as { id, date, amount, from, to }, latest first. `bank` stands for a
+// Every move as { id, date, amount, from, to, account }, latest first. `bank` stands for a
 // difference found by matching the bank.
 export function moveList(budget) {
   const groups = new Map();
@@ -371,9 +399,9 @@ export function moveList(budget) {
   return [...groups.values()].map(parts => {
     const out = parts.find(p => p.amount < 0);
     const into = parts.find(p => p.amount > 0);
-    const [{ move, date, amount, outside, i }] = parts;
+    const [{ move, date, amount, account, outside, i }] = parts;
     const other = outside ? 'bank' : 'safe';
     const place = part => (part ? part.goal ?? 'general' : other);
-    return { id: move, date, amount: Math.abs(amount), from: place(out), to: place(into), i };
+    return { id: move, date, amount: Math.abs(amount), from: place(out), to: place(into), account, i };
   }).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.i - a.i));
 }

@@ -2,9 +2,10 @@
 // Nothing here touches the screen or storage.
 
 import { isDate } from './dates.js';
-import { nextPayday, REPEATS } from './engine.js';
+import { nextPayday, REPEATS, upgrade } from './engine.js';
 
-const VERSION = 1;
+// 1 had one savings total instead of accounts.
+const VERSION = 2;
 
 export const makeBackup = (budget, saved) =>
   JSON.stringify({ app: 'spendable', version: VERSION, saved, budget }, null, 1);
@@ -29,7 +30,7 @@ const list = shape => v => Array.isArray(v) && v.every(fits({ id, ...shape }))
 const looksRight = fits({
   pay: fits({ amount: cents, slot: date, date: maybe(date), once: maybe(cents) }),
   periods: list({
-    date, amount: cents, saving: cents, split: byId(cents),
+    date, amount: cents, saving: byId(cents), split: byId(cents),
     holds: maybe(byId(fits({ hold: cents, keep: flag }))),
   }),
   extras: list({ date, amount: cents }),
@@ -40,21 +41,35 @@ const looksRight = fits({
     bill: id, name, amount: cents, due: date, from: date, paid: date, skipped: flag,
     usual: fits({ amount: cents, repeat, day }),
   }),
-  savings: fits({ opening: cents, perPaycheck: cents }),
+  accounts: list({ name, opening: cents, perPaycheck: cents, removed: flag }),
   goals: list({ name, target: maybe(cents), start: cents, perPaycheck: cents, removed: flag }),
-  moves: list({ move: id, date, amount: v => signed(v) && v !== 0, goal: maybe(id), outside: flag }),
+  moves: list({
+    move: id, date, amount: v => signed(v) && v !== 0, goal: maybe(id), account: maybe(id), outside: flag,
+  }),
   backedUp: maybe(date),
 });
 
 // The parts also have to agree with each other.
-function fitsTogether({ periods, categories, purchases, goals, moves, ...rest }) {
+function fitsTogether({ periods, categories, purchases, accounts, goals, moves, ...rest }) {
   const has = (items, key) => items.some(item => item.id === key);
   return periods.length > 0
     && periods.every((p, i) => !i || periods[i - 1].date <= p.date)
     && periods.at(-1).date <= nextPayday(rest)
     && categories.some(c => !c.removed)
     && purchases.every(p => has(categories, p.category))
-    && moves.every(m => m.goal == null || has(goals, m.goal));
+    && periods.every(p => Object.keys(p.saving).every(key => has(accounts, key)))
+    && moves.every(m => m.goal == null || has(goals, m.goal))
+    && moves.every(m => m.account == null || has(accounts, m.account))
+    // Money moved between goals stays in the same accounts, so it adds up to nothing.
+    && moves.filter(m => m.account == null).reduce((total, m) => total + m.amount, 0) === 0;
+}
+
+function upgraded(file) {
+  try {
+    return file.version === 1 ? upgrade(file.budget) : file.budget;
+  } catch {
+    return null;
+  }
 }
 
 // Returns { budget, saved }, or { problem } with what to tell the person.
@@ -71,8 +86,9 @@ export function readBackup(text) {
   if (Number.isInteger(file.version) && file.version > VERSION) {
     return { problem: 'That backup is from a newer version. Reload this page, then try again.' };
   }
-  if (file.version !== VERSION || !date(file.saved) || !looksRight(file.budget) || !fitsTogether(file.budget)) {
+  const budget = upgraded(file);
+  if (![1, VERSION].includes(file.version) || !date(file.saved) || !looksRight(budget) || !fitsTogether(budget)) {
     return { problem: 'That backup is damaged. Nothing was changed.' };
   }
-  return { budget: file.budget, saved: file.saved };
+  return { budget, saved: file.saved };
 }
