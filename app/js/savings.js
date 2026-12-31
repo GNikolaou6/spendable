@@ -19,6 +19,9 @@ const describe = (budget, { from, to, account }) => (from === 'bank' || to === '
   ? `${budget.accounts.find(a => a.id === account).name} matched to your bank`
   : `${nameOf(budget, from)} to ${nameOf(budget, to)}`);
 
+// Nothing is saved by itself when income varies.
+const notes = (...parts) => parts.filter(Boolean).join('. ');
+
 const each = amount => (amount ? `${money(amount)} each paycheck` : 'Nothing from paychecks');
 
 const starts = budget => `Starts with your paycheck on ${longDate(nextPayday(budget))}.`;
@@ -44,20 +47,19 @@ const row = ({ href, name, note, progress = null, amount }) => {
   return h('li', {}, href ? h('a', { href }, parts) : h('div', {}, parts));
 };
 
-function goalNote({ target, progress, perPaycheck }) {
-  if (progress === 1) return `Goal reached. ${each(perPaycheck)}`;
-  return target ? `of ${money(target)}. ${each(perPaycheck)}` : each(perPaycheck);
-}
+const goalNote = ({ target, progress, perPaycheck }, varies) => notes(
+  progress === 1 ? 'Goal reached' : target && `of ${money(target)}`, !varies && each(perPaycheck));
 
 export function savingsScreen(budget) {
   const { total, perPaycheck, accounts, goals, general, generalPerPaycheck } = savingsSummary(budget);
   if (!accounts.length) return firstTime(budget);
+  const { varies } = budget.pay;
 
   const since = addDays(today(), -MOVES_SHOWN);
   const moves = moveList(budget).filter(m => m.date >= since);
   return h('main', { className: 'savings' },
     h('h1', {}, 'Savings'),
-    h('p', { className: 'lead' }, `${money(total)} saved, ${money(perPaycheck)} from each paycheck`),
+    h('p', { className: 'lead' }, `${money(total)} saved${varies ? '' : `, ${money(perPaycheck)} from each paycheck`}`),
     h('div', { className: 'buttons' },
       h('a', { className: 'button main', href: '#goal' }, 'Add goal'),
       h('a', { className: 'button', href: '#move' }, 'Move money')),
@@ -65,18 +67,18 @@ export function savingsScreen(budget) {
       h('h2', {}, 'Goals'),
       h('ul', {},
         goals.map(g => row({
-          href: `#goal/${g.id}`, name: g.name, note: goalNote(g), progress: g.progress, amount: money(g.saved),
+          href: `#goal/${g.id}`, name: g.name, note: goalNote(g, varies), progress: g.progress, amount: money(g.saved),
         })),
         row({
           name: 'General savings', amount: money(general),
           note: general < 0 ? 'Your goals hold more than you have saved'
-            : `Not for a goal. ${money(generalPerPaycheck)} each paycheck`,
+            : notes('Not for a goal', !varies && `${money(generalPerPaycheck)} each paycheck`),
         }))),
     h('section', {},
       h('h2', {}, 'Accounts'),
       h('p', { className: 'hint' }, 'Tap an account to match it to your bank, such as after interest.'),
       h('ul', {}, accounts.map(a => row({
-        href: `#account/${a.id}`, name: a.name, note: each(a.perPaycheck), amount: money(a.balance),
+        href: `#account/${a.id}`, name: a.name, note: varies ? '' : each(a.perPaycheck), amount: money(a.balance),
       }))),
       h('a', { className: 'button plain', href: '#account' }, 'Add account')),
     moves.length > 0 && h('div', { className: 'days' }, h('section', {},
@@ -102,10 +104,10 @@ function newAccountForm(budget, button, submit) {
     fields: [
       accountName('', savingsSummary(budget).accounts),
       moneyField({ label: 'In this account now', hint: 'Enter 0 if it’s empty.' }),
-      moneyField({
+      ...(budget.pay.varies ? [] : [moneyField({
         label: 'You save here from each paycheck', optional: true,
         hint: `Leave empty for nothing. ${starts(budget)} Your number today stays the same.`,
-      }),
+      })]),
     ],
     submit: ([name, opening, perPaycheck]) => submit(b => saveItem(b, 'accounts',
       { id, name, opening, perPaycheck: perPaycheck ?? 0, removed: false }), name),
@@ -141,13 +143,14 @@ export function accountScreen(budget, id) {
           label: 'In this account now', value: plainMoney(shown), big: true,
           hint: 'Copy it from your bank. Any difference, such as interest, goes to General savings. Safe to spend stays the same.',
         }),
-        moneyField({
+        ...(budget.pay.varies ? [] : [moneyField({
           label: 'You save here from each paycheck', value: plainMoney(account.perPaycheck),
           hint: starts(budget), check: tooLow,
-        }),
+        })]),
         accountName(account.name, others),
       ],
-      submit([balance, amount, name]) {
+      submit([balance, ...rest]) {
+        const [amount, name] = budget.pay.varies ? [0, ...rest] : rest;
         const next = change({ name, perPaycheck: amount });
         const before = change({ name: account.name, perPaycheck: account.perPaycheck });
         return save(
@@ -186,12 +189,14 @@ export function goalScreen(budget, id) {
       label: 'How much you need', optional: true, positive: true,
       value: goal?.target ? plainMoney(goal.target) : '', hint: 'Leave empty if there’s no set amount.',
     }),
-    moneyField({
+  ];
+  if (!budget.pay.varies) {
+    fields.push(moneyField({
       label: 'From each paycheck', optional: true, value: goal ? plainMoney(goal.perPaycheck) : '',
       hint: `${money(Math.max(0, free))} of your ${money(planned)} is free. ${starts(budget)}`,
       check: amount => amount > free && `Only ${money(Math.max(0, free))} is free each paycheck`,
-    }),
-  ];
+    }));
+  }
   if (!goal) {
     fields.push(moneyField({
       label: 'Already saved for it', optional: true,
@@ -206,7 +211,8 @@ export function goalScreen(budget, id) {
     form({
       button: 'Save',
       fields,
-      submit([name, target, perPaycheck, start]) {
+      submit([name, target, ...rest]) {
+        const [perPaycheck, start] = budget.pay.varies ? [0, ...rest] : rest;
         const values = { name, target, perPaycheck: perPaycheck ?? 0 };
         return save(b => {
           if (!goal) return saveItem(b, 'goals', { id: newId, ...values, start: start ?? 0 });

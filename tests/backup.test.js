@@ -58,10 +58,33 @@ const middleText = change => {
   change?.(file);
   return JSON.stringify(file);
 };
+// The same budget after its income started to vary.
+const varying = () => e.saveItem(
+  e.catchUp(e.makeVarying(full(), DAY), '2027-02-03'), 'extras', { id: 'i1', date: '2027-02-02', amount: 90000 });
+const varyingText = change => {
+  const file = JSON.parse(makeBackup(varying(), '2027-02-03'));
+  change?.(file);
+  return JSON.stringify(file);
+};
 const refused = change => 'problem' in readBackup(text(change));
 
 test('A backup restores exactly', () => {
   same(readBackup(makeBackup(full(), DAY)), { budget: full(), saved: DAY });
+  same(readBackup(varyingText()).budget, varying());
+});
+
+test('A backup from before income could vary restores exactly', () => {
+  same(readBackup(text(f => { f.version = 3; })).budget, full());
+});
+
+test('An older backup where two pay periods share an id is repaired', () => {
+  const twice = version => readBackup(text(f => {
+    f.version = version;
+    f.budget.periods[2].id = f.budget.periods[1].id;
+  }));
+  same(e.summary(twice(3).budget, DAY), e.summary(full(), DAY));
+  same(readBackup(makeBackup(twice(3).budget, DAY)).problem, undefined);
+  same('problem' in twice(4), true);
 });
 
 test('Other files and cut-off backups are refused', () => {
@@ -69,7 +92,7 @@ test('Other files and cut-off backups are refused', () => {
   for (const bad of ['', 'hello', '[]', 'null', '{}', '{"app":"other"}', whole.slice(0, -1), whole.slice(0, 200)]) {
     same('problem' in readBackup(bad), true);
   }
-  same(readBackup(text(f => { f.version = 4; })).problem.includes('newer'), true);
+  same(readBackup(text(f => { f.version = 5; })).problem.includes('newer'), true);
 });
 
 test('A backup whose parts do not agree is refused', () => {
@@ -101,7 +124,8 @@ test('A backup from before wealth restores with everything else the same', () =>
 });
 
 // Changes every single value in the file, one at a time, to something wrong.
-for (const [kind, make] of [['', text], [' from before accounts', oldText], [' from before wealth', middleText]]) test(`Any one damaged value in a backup${kind} is refused, or the app still works with it`, () => {
+for (const [kind, make] of [['', text], [' from before accounts', oldText], [' from before wealth', middleText],
+  [' with income that varies', varyingText]]) test(`Any one damaged value in a backup${kind} is refused, or the app still works with it`, () => {
   const places = [];
   const walk = (node, path) => {
     for (const key of Object.keys(node)) {
@@ -124,7 +148,7 @@ for (const [kind, make] of [['', text], [' from before accounts', oldText], [' f
       const b = e.catchUp(read.budget, DAY);
       const s = e.summary(b, DAY);
       const saved = e.savingsSummary(b);
-      const numbers = [s.safe, s.perDay, s.spent, e.setAside(b), saved.total, saved.general,
+      const numbers = [s.safe, s.perDay, s.spent, e.setAside(b, DAY), saved.total, saved.general,
         ...saved.accounts.map(a => a.balance),
         ...e.wealthMonths(b).flatMap(m => [m.total, m.change]),
         ...saved.goals.map(g => g.saved), ...s.held.map(x => x.left), ...e.moveList(b).map(m => m.amount)];

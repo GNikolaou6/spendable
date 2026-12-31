@@ -2,7 +2,7 @@
 
 import { addDays, addMonths, longDate, shortDate, today } from './dates.js';
 import {
-  billList, canUnsettle, editBill, newBill, removeItem, saveItem, setAside, settleBill, unsettleBill,
+  AHEAD_DAYS, billList, canUnsettle, editBill, newBill, removeItem, saveItem, setAside, settleBill, unsettleBill,
 } from './engine.js';
 import { money, plainMoney } from './money.js';
 import { leave } from './route.js';
@@ -26,7 +26,8 @@ function when({ days, due }) {
 const details = bill => h('span', { className: 'row' },
   h('span', {}, bill.name),
   h('small', { className: bill.status },
-    bill.status === 'ahead' ? `${when(bill)}, ${money(bill.setAside)} set aside` : when(bill)));
+    bill.status !== 'ahead' ? when(bill)
+      : `${when(bill)}, ${bill.waits ? `set aside from ${shortDate(bill.waits, today())}` : `${money(bill.setAside)} set aside`}`));
 
 async function settle(bill, how) {
   const { id, due, name } = bill;
@@ -89,7 +90,8 @@ export function billsScreen(budget) {
 
   return h('main', { className: 'bills' },
     h('h1', {}, 'Bills'),
-    h('p', { className: 'lead' }, bills.length ? `${money(setAside(budget))} set aside so far`
+    h('p', { className: 'lead' }, bills.length
+      ? `${money(setAside(budget, today()))} set aside ${budget.pay.varies ? `for the next ${AHEAD_DAYS} days` : 'so far'}`
       : 'Add rent, phone, subscriptions and anything else with a due date.'),
     h('a', { className: 'button main', href: '#bill' }, 'Add bill'),
     bills.length > 0 && h('ul', {}, bills.map(bill => h('li', {},

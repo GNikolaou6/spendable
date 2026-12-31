@@ -5,12 +5,15 @@
 // The budget:
 //   pay         { amount, slot, date, once }  the next paycheck. `slot` is its regular
 //               date; `date` and `once` are a different date or amount for this one only.
+//               With `varies`, no paycheck arrives by itself. A period is then a calendar
+//               month, and all income is in `extras`.
 //   periods     [{ id, date, amount, saving, split, holds }]  one per paycheck that has
 //               arrived, oldest first. `saving` is how much went to each savings
 //               account and `split` how much of it was for each goal. `holds` is filled
 //               in when the period closes, so later changes to a category can't rewrite
 //               the past.
-//   extras      [{ id, date, amount }]
+//   extras      [{ id, date, amount }]  called income on screen when it varies. Money moved
+//               to savings along with it is a move with the same id.
 //   purchases   [{ id, date, amount, category }]  called expenses on screen
 //   categories  [{ id, name, hold, keep, removed }]
 //   bills       [{ id, name, amount, repeat, day, next, from }]  `next` is the earliest
@@ -36,6 +39,8 @@ import { addDays, addMonths, addMonthsTo, daysBetween, monthOf } from './dates.j
 
 export const PAY_EVERY = 14;
 export const REMIND_DAYS = 3;
+// How far ahead bills are set aside when income varies.
+export const AHEAD_DAYS = 30;
 
 export const REPEATS = {
   once: null,
@@ -57,9 +62,16 @@ const last = list => list[list.length - 1];
 
 export const nextPayday = budget => budget.pay.date ?? budget.pay.slot;
 
-export function startBudget({ today, onHand, payAmount, payday, categories = [] }) {
+const afterPay = pay => slot => (pay.varies ? addMonths(slot, 1) : addDays(slot, PAY_EVERY));
+
+const regular = (amount, slot) => ({ amount, slot, date: null, once: null });
+
+const varying = today => ({ ...regular(0, `${addMonthsTo(monthOf(today), 1)}-01`), varies: true });
+
+// Without a `payday`, income varies.
+export function startBudget({ today, onHand, payAmount, payday = null, categories = [] }) {
   return {
-    pay: { amount: payAmount, slot: payday, date: null, once: null },
+    pay: payday ? regular(payAmount, payday) : varying(today),
     periods: [{ id: 'start', date: today, amount: onHand, saving: {}, split: {}, holds: null }],
     extras: [],
     purchases: [],
@@ -77,8 +89,16 @@ export function startBudget({ today, onHand, payAmount, payday, categories = [] 
 // Brings a budget saved by an earlier version up to date.
 export function upgrade(budget) {
   if (!budget) return budget;
-  const now = 'savings' in budget ? withAccounts(budget) : budget;
+  const now = withOwnIds('savings' in budget ? withAccounts(budget) : budget);
   return 'holdings' in now ? now : { ...now, holdings: [], checkIns: [] };
+}
+
+// Moving a payday back could once give two pay periods the same id, and a backup with
+// that is refused.
+function withOwnIds(budget) {
+  const { periods } = budget;
+  if (new Set(periods.map(p => p.id)).size === periods.length) return budget;
+  return { ...budget, periods: periods.map((p, i) => (i ? { ...p, id: `pay-${i}` } : p)) };
 }
 
 // Before there could be several savings accounts, there was one total.
@@ -103,21 +123,24 @@ const holdsNow = budget => Object.fromEntries(
 const perPaycheckNow = list => Object.fromEntries(
   list.filter(i => !i.removed && i.perPaycheck > 0).map(i => [i.id, i.perPaycheck]));
 
-// Adds every paycheck that has arrived since the app was last open. Running it
-// twice changes nothing.
+// Adds every paycheck, or month when income varies, that has arrived since the app was
+// last open. Running it twice changes nothing.
 export function catchUp(budget, today) {
   let { pay, periods } = budget;
+  const { varies } = pay;
+  const after = afterPay(pay);
   while ((pay.date ?? pay.slot) <= today) {
     const closing = { ...last(periods), holds: holdsNow(budget) };
     periods = [...periods.slice(0, -1), closing, {
-      id: `pay-${pay.slot}`,
+      // Counted, because two can have the same regular date after a change.
+      id: `${varies ? 'month' : 'pay'}-${periods.length}`,
       date: pay.date ?? pay.slot,
       amount: pay.once ?? pay.amount,
-      saving: perPaycheckNow(budget.accounts),
-      split: perPaycheckNow(budget.goals),
+      saving: varies ? {} : perPaycheckNow(budget.accounts),
+      split: varies ? {} : perPaycheckNow(budget.goals),
       holds: null,
     }];
-    pay = { ...pay, slot: addDays(pay.slot, PAY_EVERY), date: null, once: null };
+    pay = { ...pay, slot: after(pay.slot), date: null, once: null };
   }
   return periods === budget.periods ? budget : { ...budget, pay, periods };
 }
@@ -129,9 +152,21 @@ export function changePaycheck(budget, { amount, date, only }) {
     ...budget,
     pay: only
       ? { ...pay, date: date === pay.slot ? null : date, once: amount === pay.amount ? null : amount }
-      : { amount, slot: date, date: null, once: null },
+      : regular(amount, date),
   };
 }
+
+// Stops paychecks from arriving by themselves. The amounts saved from each one are
+// cleared, since nothing would move them.
+export function makeVarying(budget, today) {
+  const clear = list => list.map(item => ({ ...item, perPaycheck: 0 }));
+  return { ...budget, pay: varying(today), accounts: clear(budget.accounts), goals: clear(budget.goals) };
+}
+
+export const makeRegular = (budget, { amount, payday }) => ({ ...budget, pay: regular(amount, payday) });
+
+// Whether the current period began with a paycheck or the money in hand at setup.
+export const startedWithMoney = budget => !last(budget.periods).id.startsWith('month');
 
 // Corrects the money that started the current pay period.
 export const correctCurrent = (budget, amount) => ({
@@ -142,9 +177,10 @@ export const correctCurrent = (budget, amount) => ({
 // Start dates of the pay periods, real ones first, then expected ones up to `until`.
 function paydays(budget, until) {
   const dates = budget.periods.map(p => p.date);
+  const after = afterPay(budget.pay);
   for (let date = nextPayday(budget), slot = budget.pay.slot; date < until;) {
     dates.push(date);
-    slot = addDays(slot, PAY_EVERY);
+    slot = after(slot);
     date = slot;
   }
   return dates;
@@ -196,25 +232,35 @@ export function shares(budget, { amount, from, due, paid = null }) {
   }));
 }
 
-// Unpaid due dates of a bill whose money starts being set aside before `until`.
-function unpaid(bill, until) {
+// Unpaid due dates of a bill, for as long as `counts` says yes to { from, due }.
+function unpaid(bill, counts) {
   const list = [];
-  for (let { from, next: due } = bill; due && from < until; from = due, due = dueAfter(bill, due)) {
+  for (let { from, next: due } = bill; due && counts({ from, due }); from = due, due = dueAfter(bill, due)) {
     list.push({ bill: bill.id, name: bill.name, amount: bill.amount, from, due });
   }
   return list;
 }
 
-const unpaidShares = budget => budget.bills
-  .flatMap(bill => unpaid(bill, nextPayday(budget)))
-  .flatMap(item => shares(budget, item));
+// With regular paychecks, each one takes its part. When income varies there's nothing to
+// split a bill across, so all of it is set aside once it's due soon enough.
+function unpaidShares(budget, today) {
+  if (budget.pay.varies) {
+    const until = addDays(today, AHEAD_DAYS);
+    const { date } = last(budget.periods);
+    return budget.bills.flatMap(bill => unpaid(bill, ({ due }) => due <= until))
+      .map(({ amount }) => ({ date, amount }));
+  }
+  const until = nextPayday(budget);
+  return budget.bills.flatMap(bill => unpaid(bill, ({ from }) => from < until))
+    .flatMap(item => shares(budget, item));
+}
 
-const billShares = budget => [
-  ...budget.payments.flatMap(item => shares(budget, item)), ...unpaidShares(budget)];
+const billShares = (budget, today) => [
+  ...budget.payments.flatMap(item => shares(budget, item)), ...unpaidShares(budget, today)];
 
 // Everything set aside so far for bills that aren't paid yet.
-export const setAside = budget =>
-  sum(unpaidShares(budget).filter(s => s.date <= last(budget.periods).date), s => s.amount);
+export const setAside = (budget, today) =>
+  sum(unpaidShares(budget, today).filter(s => s.date <= last(budget.periods).date), s => s.amount);
 
 // Marks the earliest unpaid date as paid. A skipped bill counts as nothing. With `due`,
 // nothing happens unless that is still the date to pay, so a repeated tap can't pay the
@@ -264,13 +310,17 @@ export const editBill = (bill, { name, amount, repeat, next }) => ({
 // What to show for each bill, earliest first.
 export function billList(budget, today) {
   const current = last(budget.periods).date;
+  const { varies } = budget.pay;
   return budget.bills.map(bill => {
-    const parts = shares(budget, { amount: bill.amount, from: bill.from, due: bill.next });
     const days = daysBetween(today, bill.next);
+    const parts = varies ? [{ date: current, amount: days <= AHEAD_DAYS ? bill.amount : 0 }]
+      : shares(budget, { amount: bill.amount, from: bill.from, due: bill.next });
     return {
       id: bill.id, name: bill.name, amount: bill.amount, repeat: bill.repeat,
       due: bill.next, days,
       setAside: sum(parts.filter(p => p.date <= current), p => p.amount),
+      // The day it will be set aside, if that's still to come.
+      waits: varies && days > AHEAD_DAYS ? addDays(bill.next, -AHEAD_DAYS) : null,
       status: days < 0 ? 'late' : days <= REMIND_DAYS ? 'due' : 'ahead',
     };
   }).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : a.name.localeCompare(b.name)));
@@ -279,8 +329,8 @@ export function billList(budget, today) {
 // ---------- Safe to spend ----------
 
 // One entry per pay period, oldest first. The last one is the current period.
-export function periodResults(budget) {
-  const byPayday = billShares(budget);
+export function periodResults(budget, today) {
+  const byPayday = billShares(budget, today);
   const names = new Map(budget.categories.map(c => [c.id, c.name]));
   let carried = 0;
   let pots = {};
@@ -339,8 +389,8 @@ export function periodResults(budget) {
 }
 
 export function summary(budget, today) {
-  const now = last(periodResults(budget));
-  const days = Math.max(1, daysBetween(today, now.end));
+  const now = last(periodResults(budget, today));
+  const days = budget.pay.varies ? AHEAD_DAYS : Math.max(1, daysBetween(today, now.end));
   const bills = billList(budget, today);
   return {
     ...now,
