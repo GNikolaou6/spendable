@@ -2,7 +2,7 @@
 
 import { makeBackup, readBackup } from './backup.js';
 import { shortDate, today } from './dates.js';
-import { catchUp } from './engine.js';
+import { backupDue, catchUp } from './engine.js';
 import { commit, current } from './store.js';
 import { ask, h, toast } from './ui.js';
 
@@ -15,8 +15,16 @@ export function saveBackup() {
   h('a', { href: url, download: `spendable-backup-${day}.json` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
   commit(b => b && { ...b, backedUp: day });
-  toast('Backup made. Look for it in your downloads');
+  toast('Backup made. It’s in your downloads. Keep a copy off this device too');
 }
+
+// A reminder on Home. One tap saves the file.
+export const backupCard = budget => backupDue(budget, today()) && h('button', {
+  type: 'button', className: 'card', onclick: saveBackup,
+}, h('span', { className: 'row' },
+  h('span', {}, 'Save a backup'),
+  h('small', {}, budget.backedUp
+    ? `Last saved ${shortDate(budget.backedUp, today())}` : 'Your budget is only on this device')));
 
 const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 

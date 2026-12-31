@@ -456,3 +456,16 @@ export function wealthDue(budget, today) {
   const month = wealthMonth(today);
   return near && budget.checkIns.length > 0 && !budget.checkIns.some(c => c.id >= month) ? month : null;
 }
+
+// ---------- Backup ----------
+
+const FIRST_BACKUP_DAYS = 7;
+
+// Whether to ask for a backup: a week after setup for the first one, then from the last
+// day of each month until one is saved. Balances to fill in come first, so they're in it.
+export function backupDue(budget, today) {
+  if (wealthDue(budget, today)) return false;
+  if (!budget.backedUp) return daysBetween(budget.periods[0].date, today) >= FIRST_BACKUP_DAYS;
+  const monthEnd = addDays(`${monthOf(addDays(today, 1))}-01`, -1);
+  return budget.backedUp < monthEnd;
+}

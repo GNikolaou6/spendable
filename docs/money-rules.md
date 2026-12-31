@@ -59,4 +59,6 @@ All amounts here are made up.
 
 **Credit cards.** An expense counts on the day it's made. Paying the card isn't entered, because it would count twice.
 
+**Backups.** Home asks for the first one a week after setup, then from the last day of each month until one is saved. If that month's balances are still being asked for, they come first so the backup includes them.
+
 **Rounding.** Amounts are stored as whole cents. When a bill doesn't divide evenly, the parts still add up to the exact bill.

@@ -516,6 +516,28 @@ test('A budget from before wealth gets an empty one, and an upgraded one stays a
   same(e.upgrade(now) === now, true);
 });
 
+// ---------- Backup ----------
+
+test('A first backup is asked for a week after setup', () => {
+  same(['2027-01-01', '2027-01-07', '2027-01-08', '2027-03-15'].map(day => e.backupDue(budget(), day)),
+    [false, false, true, true]);
+});
+
+test('A backup is asked for from the last day of each month until one is saved', () => {
+  const due = (backedUp, days) => days.map(day => e.backupDue(budget({ backedUp }), day));
+  same(due('2027-01-10', ['2027-01-10', '2027-01-30', '2027-01-31', '2027-02-20']), [false, false, true, true]);
+  same(due('2027-01-31', ['2027-01-31', '2027-02-01', '2027-02-27', '2027-02-28']), [false, false, false, true]);
+  same(due('2027-12-31', ['2028-01-01', '2028-02-28', '2028-02-29']), [false, true, true]);
+});
+
+test('Balances to fill in come before the backup, so they are in it', () => {
+  const b = { ...wealth(['2026-12', { ira: 1 }]), backedUp: '2026-12-31' };
+  same(['2027-01-30', '2027-01-31', '2027-02-07', '2027-02-08'].map(day => e.backupDue(b, day)),
+    [false, false, false, true]);
+  const filled = { ...b, checkIns: [...b.checkIns, { id: '2027-01', amounts: { ira: 2 } }] };
+  same(e.backupDue(filled, '2027-01-31'), true);
+});
+
 // ---------- Nothing goes missing ----------
 
 test('Every cent is accounted for across 300 made-up budgets', () => {
