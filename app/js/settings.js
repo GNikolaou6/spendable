@@ -1,12 +1,13 @@
 import { addDays, longDate, shortDate, today } from './dates.js';
 import {
-  changeCurrency, changePaycheck, correctCurrent, makeRegular, makeVarying, nextPayday, PAY_EVERY, startedWithMoney,
+  changeCurrency, changePaycheck, correctCurrent, makeRegular, makeVarying, nextPayday, PAY_EVERY, paydayAfter,
+  startedWithMoney,
 } from './engine.js';
 import { restoreButton, saveBackup } from './files.js';
 import { language, LANGUAGES, setLanguage, t } from './language.js';
 import { CURRENCIES, currencyNow, money, plainMoney } from './money.js';
 import { installSection, updateCard } from './offline.js';
-import { arrived, paycheckFields } from './setup.js';
+import { PAY_NAMES, paycheckForm, pickForm } from './setup.js';
 import { commit, current } from './store.js';
 import { ask, checkBox, choiceField, dateField, form, h, moneyField, toast } from './ui.js';
 
@@ -16,7 +17,7 @@ const done = async (change, text) => {
 
 function nextPaycheck(budget) {
   // It has to arrive before the one after it.
-  const following = addDays(budget.pay.slot, PAY_EVERY);
+  const following = paydayAfter(budget);
   const only = checkBox({ label: t`Only this one is different`, checked: true });
   return h('section', {},
     h('h2', {}, t`Next paycheck`),
@@ -26,6 +27,7 @@ function nextPaycheck(budget) {
         moneyField({ label: t`Amount`, value: plainMoney(budget.pay.once ?? budget.pay.amount), positive: true }),
         dateField({
           label: t`Payday`, value: nextPayday(budget),
+          hint: budget.pay.every === 'halves' && t`The ones after this stay on the 15th and 30th.`,
           min: addDays(today(), 1), max: addDays(following, -1),
           outside: t`Pick a date after today and before ${longDate(following)}`,
         }),
@@ -42,29 +44,34 @@ async function switchTo(change, text) {
   if (await commit(change)) toast(text, { label: t`Undo`, run: () => commit(() => before) });
 }
 
-const incomeVaries = () => h('section', {},
-  h('h2', {}, t`Income that varies`),
-  h('p', { className: 'hint' }, t`For when you’re not paid the same way every two weeks. You add income when you get it.`),
-  h('button', {
-    type: 'button',
-    async onclick() {
-      const sure = await ask({
-        title: t`Does your income vary?`, yes: t`Yes, it varies`, no: t`Cancel`,
-        text: t`Paychecks will stop arriving by themselves. Bills due in the next 30 days will be set aside in full. Amounts you save from each paycheck will be cleared, and what your categories hold will come out once a month.`,
-      });
-      if (sure) switchTo(b => makeVarying(b, today()), t`Add income when you get it`);
-    },
-  }, t`My income varies`));
-
-const regularPaychecks = () => h('section', {},
-  h('h2', {}, t`Regular paychecks`),
-  h('p', { className: 'hint' }, t`If you’re paid every two weeks now, Spendable can add your paychecks by itself.`),
-  form({
-    button: t`Use regular paychecks`,
-    fields: paycheckFields(),
-    submit: ([amount, payday]) => (arrived(payday) ? null
-      : switchTo(b => makeRegular(b, { amount, payday }), t`Your paychecks will be added by themselves`)),
-  }));
+// What each way of being paid still needs shows once it's picked.
+function howPaid(budget) {
+  const { varies, amount } = budget.pay;
+  const now = varies ? 'varies' : budget.pay.every ?? 'twoWeeks';
+  const field = choiceField({ label: t`How you’re paid`, value: now, options: PAY_NAMES });
+  const forms = {
+    ...Object.fromEntries(PAY_EVERY.map(every => [every, paycheckForm({
+      every, button: t`Save`, amount: varies ? '' : plainMoney(amount),
+      extra: varies ? [] : [h('p', { className: 'hint' },
+        t`What you save from each paycheck and what your categories hold won’t change, so check them after.`)],
+      submit: answers => switchTo(b => makeRegular(b, answers),
+        varies ? t`Your paychecks will be added by themselves` : t`Paydays changed`),
+    })])),
+    varies: form({
+      button: t`Save`, fields: [],
+      extra: [h('p', { className: 'hint' }, t`You add income when you get it.`)],
+      async submit() {
+        const sure = await ask({
+          title: t`Does your income vary?`, yes: t`Yes, it varies`, no: t`Cancel`,
+          text: t`Paychecks will stop arriving by themselves. Bills due in the next 30 days will be set aside in full. Amounts you save from each paycheck will be cleared, and what your categories hold will come out once a month.`,
+        });
+        if (sure) switchTo(b => makeVarying(b, today()), t`Add income when you get it`);
+      },
+    }),
+  };
+  delete forms[now];
+  return h('section', {}, field.node, pickForm(field.input, forms));
+}
 
 function thisPeriod(budget) {
   if (!startedWithMoney(budget)) return null;
@@ -146,6 +153,6 @@ const startOver = () => h('section', {},
 
 export const settingsScreen = budget => h('main', { className: 'settings' },
   h('h1', {}, t`Settings`), updateCard(), categories(),
-  ...(budget.pay.varies ? [thisPeriod(budget), regularPaychecks()]
-    : [nextPaycheck(budget), thisPeriod(budget), incomeVaries()]),
+  ...(budget.pay.varies ? [] : [nextPaycheck(budget)]),
+  thisPeriod(budget), howPaid(budget),
   languages(), currencies(), installSection(), backup(budget), startOver());

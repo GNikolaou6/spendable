@@ -66,6 +66,13 @@ const varyingText = change => {
   change?.(file);
   return JSON.stringify(file);
 };
+// And paid once a month.
+const monthlyText = change => {
+  const paid = e.makeRegular(full(), { amount: 300000, payday: '2027-01-31', every: 'month' });
+  const file = JSON.parse(makeBackup(paid, DAY));
+  change?.(file);
+  return JSON.stringify(file);
+};
 const refused = change => 'problem' in readBackup(text(change));
 
 test('A backup restores exactly', () => {
@@ -85,6 +92,14 @@ test('A backup keeps its currency, and one from before there was a choice is in 
   same([old.currency, old], [undefined, before]);
   same(e.changeCurrency(old, 'COP', 4012), pesos);
   same(refused(f => { f.budget.currency = 'EUR'; }), true);
+});
+
+test('A backup keeps when paychecks come, and one from before there was a choice keeps two weeks', () => {
+  same(readBackup(monthlyText()).budget.pay, { amount: 300000, every: 'month', day: 31, slot: '2027-01-31', date: null, once: null });
+  const old = readBackup(text(f => { f.version = 5; delete f.budget.pay.every; })).budget;
+  const dates = b => e.catchUp(b, '2027-04-01').periods.map(p => p.date);
+  same(dates(old), dates(full()));
+  same(refused(f => { f.budget.pay.every = 'daily'; }), true);
 });
 
 test('Any budget can change currency, at any rate, and still be backed up', () => {
@@ -109,7 +124,7 @@ test('An older backup where two pay periods share an id is repaired', () => {
   }));
   same(e.summary(twice(3).budget, DAY), e.summary(full(), DAY));
   same(readBackup(makeBackup(twice(3).budget, DAY)).problem, undefined);
-  same('problem' in twice(5), true);
+  same('problem' in twice(6), true);
 });
 
 test('Other files and cut-off backups are refused', () => {
@@ -118,8 +133,8 @@ test('Other files and cut-off backups are refused', () => {
     same('problem' in readBackup(bad), true);
   }
   const problem = change => readBackup(text(change)).problem;
-  same(problem(f => { f.version = 6; }) === problem(f => { f.version = 0; }), false);
-  same(problem(f => { f.version = 6; }) === problem(f => { f.version = 500; }), true);
+  same(problem(f => { f.version = 7; }) === problem(f => { f.version = 0; }), false);
+  same(problem(f => { f.version = 7; }) === problem(f => { f.version = 500; }), true);
 });
 
 test('A backup whose parts do not agree is refused', () => {
@@ -152,7 +167,7 @@ test('A backup from before wealth restores with everything else the same', () =>
 
 // Changes every single value in the file, one at a time, to something wrong.
 for (const [kind, make] of [['', text], [' from before accounts', oldText], [' from before wealth', middleText],
-  [' with income that varies', varyingText]]) test(`Any one damaged value in a backup${kind} is refused, or the app still works with it`, () => {
+  [' with income that varies', varyingText], [' with a monthly paycheck', monthlyText]]) test(`Any one damaged value in a backup${kind} is refused, or the app still works with it`, () => {
   const places = [];
   const walk = (node, path) => {
     for (const key of Object.keys(node)) {

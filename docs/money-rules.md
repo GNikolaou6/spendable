@@ -26,9 +26,9 @@ All amounts here are made up.
 
 **Starting out.** Setup asks what you have to spend until your next payday. That amount is the first pay period. Savings start with the next paycheck, because this one's savings have already been moved.
 
-**Paychecks.** One arrives every two weeks by itself. The next one can have a different date or amount without changing the ones after it. A third paycheck in a month is treated like any other.
+**Paychecks.** They arrive by themselves every two weeks, on the 15th and 30th, or once a month. In February, the last day stands for the 30th. The next one can have a different date or amount without changing the ones after it. A third paycheck in a month is treated like any other.
 
-**Income that varies.** For people who aren't paid every two weeks. Chosen at setup or in Settings, and it can be changed back.
+**Income that varies.** For people without regular paydays. Chosen at setup or in Settings, and it can be changed back.
 - Nothing arrives by itself. Income counts on the day it's added, and some of it can go to savings at the same time. Deleting that income takes the savings back too.
 - There are no paychecks to split a bill across, so all of it is set aside once it's due within 30 days. The number can drop on the day a bill gets that close. The Bills tab shows when that will be.
 - The amount per day is safe to spend divided by 30.
