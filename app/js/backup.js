@@ -2,13 +2,13 @@
 // Nothing here touches the screen or storage.
 
 import { isDate } from './dates.js';
-import { KINDS, nextPayday, REPEATS, upgrade } from './engine.js';
+import { KINDS, nextPayday, PAY_EVERY, REPEATS, upgrade } from './engine.js';
 import { t } from './language.js';
 import { CURRENCIES } from './money.js';
 
 // 1 had one savings total instead of accounts. 2 had no wealth. 3 had only regular paychecks.
-// 4 had only dollars.
-const VERSION = 5;
+// 4 had only dollars. 5 had only paychecks two weeks apart.
+const VERSION = 6;
 
 export const makeBackup = (budget, saved) =>
   JSON.stringify({ app: 'spendable', version: VERSION, saved, budget }, null, 1);
@@ -34,7 +34,10 @@ const list = shape => v => Array.isArray(v) && v.every(fits({ id, ...shape }))
 
 const looksRight = fits({
   currency: maybe(v => typeof v === 'string' && Object.hasOwn(CURRENCIES, v)),
-  pay: fits({ amount: cents, slot: date, date: maybe(date), once: maybe(cents), varies: flag }),
+  pay: fits({
+    amount: cents, slot: date, date: maybe(date), once: maybe(cents), varies: flag,
+    every: maybe(v => PAY_EVERY.includes(v)), day: maybe(day),
+  }),
   periods: list({
     date, amount: cents, saving: byId(cents), split: byId(cents),
     holds: maybe(byId(fits({ hold: cents, keep: flag }))),
@@ -99,7 +102,7 @@ export function readBackup(text) {
     return { problem: t`That backup is from a newer version. Reload this page, then try again.` };
   }
   const budget = upgraded(file);
-  if (![1, 2, 3, 4, VERSION].includes(file.version) || !date(file.saved) || !looksRight(budget) || !fitsTogether(budget)) {
+  if (![1, 2, 3, 4, 5, VERSION].includes(file.version) || !date(file.saved) || !looksRight(budget) || !fitsTogether(budget)) {
     return { problem: t`That backup is damaged. Nothing was changed.` };
   }
   return { budget, saved: file.saved };

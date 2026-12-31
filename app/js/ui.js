@@ -100,8 +100,8 @@ export const textField = ({
 });
 
 // `options` is a list of [value, name].
-export const choiceField = ({ label, value, options }) => field({
-  label,
+export const choiceField = ({ label, hint, value, options }) => field({
+  label, hint,
   input: h('select', {}, options.map(([id, name]) =>
     h('option', { value: id, selected: id === value }, name))),
   read: chosen => ({ value: chosen }),

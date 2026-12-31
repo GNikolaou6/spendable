@@ -5,7 +5,9 @@
 // The budget:
 //   currency    'USD' or 'COP'. Budgets from before there was a choice don't have it, and are
 //               in dollars.
-//   pay         { amount, slot, date, once }  the next paycheck. `slot` is its regular
+//   pay         { amount, every, day, slot, date, once }  the next paycheck. `every` is one
+//               of PAY_EVERY; without it, paychecks are two weeks apart. `day` is the day
+//               of the month to aim for when it's 'month'. `slot` is its regular
 //               date; `date` and `once` are a different date or amount for this one only.
 //               With `varies`, no paycheck arrives by itself. A period is then a calendar
 //               month, and all income is in `extras`.
@@ -39,7 +41,8 @@
 
 import { addDays, addMonths, addMonthsTo, daysBetween, monthOf } from './dates.js';
 
-export const PAY_EVERY = 14;
+// 'halves' is the 15th and the 30th.
+export const PAY_EVERY = ['twoWeeks', 'halves', 'month'];
 export const REMIND_DAYS = 3;
 // How far ahead bills are set aside when income varies.
 export const AHEAD_DAYS = 30;
@@ -64,17 +67,32 @@ const last = list => list[list.length - 1];
 
 export const nextPayday = budget => budget.pay.date ?? budget.pay.slot;
 
-const afterPay = pay => slot => (pay.varies ? addMonths(slot, 1) : addDays(slot, PAY_EVERY));
+const dayOf = date => Number(date.slice(8));
 
-const regular = (amount, slot) => ({ amount, slot, date: null, once: null });
+// The first 15th or 30th after a date. In February, the last day stands for the 30th.
+export function nextHalf(date) {
+  const second = addMonths(date, 0, 30);
+  return dayOf(date) < 15 ? addMonths(date, 0, 15) : date < second ? second : addMonths(date, 1, 15);
+}
 
-const varying = today => ({ ...regular(0, `${addMonthsTo(monthOf(today), 1)}-01`), varies: true });
+const afterPay = pay => slot => (pay.varies ? addMonths(slot, 1)
+  : pay.every === 'halves' ? nextHalf(slot)
+    : pay.every === 'month' ? addMonths(slot, 1, pay.day ?? dayOf(slot)) : addDays(slot, 14));
+
+// The regular payday after the next one.
+export const paydayAfter = ({ pay }) => afterPay(pay)(pay.slot);
+
+const regular = (amount, slot, every = 'twoWeeks', day = dayOf(slot)) =>
+  ({ amount, every, ...(every === 'month' && { day }), slot, date: null, once: null });
+
+const varying = today =>
+  ({ amount: 0, slot: `${addMonthsTo(monthOf(today), 1)}-01`, date: null, once: null, varies: true });
 
 // Without a `payday`, income varies.
-export function startBudget({ today, onHand, payAmount, payday = null, categories = [], currency = 'USD' }) {
+export function startBudget({ today, onHand, payAmount, payday = null, every, categories = [], currency = 'USD' }) {
   return {
     currency,
-    pay: payday ? regular(payAmount, payday) : varying(today),
+    pay: payday ? regular(payAmount, payday, every) : varying(today),
     periods: [{ id: 'start', date: today, amount: onHand, saving: {}, split: {}, holds: null }],
     extras: [],
     purchases: [],
@@ -148,15 +166,14 @@ export function catchUp(budget, today) {
   return periods === budget.periods ? budget : { ...budget, pay, periods };
 }
 
-// Changes the next paycheck. With `only`, the ones after it stay as they were.
+// Changes the next paycheck. With `only`, the ones after it stay as they were. The 15th and
+// 30th are fixed, so there a different date is always for this one only.
 export function changePaycheck(budget, { amount, date, only }) {
   const { pay } = budget;
-  return {
-    ...budget,
-    pay: only
-      ? { ...pay, date: date === pay.slot ? null : date, once: amount === pay.amount ? null : amount }
-      : regular(amount, date),
-  };
+  const moved = date === pay.slot ? null : date;
+  if (only) return { ...budget, pay: { ...pay, date: moved, once: amount === pay.amount ? null : amount } };
+  if (!moved || pay.every === 'halves') return { ...budget, pay: { ...pay, amount, date: moved, once: null } };
+  return { ...budget, pay: regular(amount, date, pay.every) };
 }
 
 // Stops paychecks from arriving by themselves. The amounts saved from each one are
@@ -166,7 +183,9 @@ export function makeVarying(budget, today) {
   return { ...budget, pay: varying(today), accounts: clear(budget.accounts), goals: clear(budget.goals) };
 }
 
-export const makeRegular = (budget, { amount, payday }) => ({ ...budget, pay: regular(amount, payday) });
+// Paychecks arrive by themselves from `payday` on.
+export const makeRegular = (budget, { amount, payday, every }) =>
+  ({ ...budget, pay: regular(amount, payday, every) });
 
 // Changes every amount to the other currency. `rate` is how many pesos one dollar is.
 export function changeCurrency(budget, currency, rate) {

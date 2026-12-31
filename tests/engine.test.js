@@ -521,7 +521,7 @@ test('Switching to income that varies and back keeps every cent', () => {
   same(safe(v, '2027-01-22'), inHand - $(1400));
   same([e.startedWithMoney(v), e.startedWithMoney(e.catchUp(v, '2027-02-01'))], [true, false]);
   const back = e.makeRegular(e.catchUp(v, '2027-02-01'), { amount: $(1800), payday: '2027-02-05' });
-  same(back.pay, { amount: $(1800), slot: '2027-02-05', date: null, once: null });
+  same(back.pay, { amount: $(1800), every: 'twoWeeks', slot: '2027-02-05', date: null, once: null });
   same(safe(back, '2027-02-01'), inHand - $(1400));
   same(safe(back, '2027-02-05'), inHand - $(1400) + $(1800) - $(700));
 });
@@ -553,6 +553,47 @@ test('Rounding never leaves a goal short or savings below zero', () => {
     same([after.general >= 0, after.generalPerPaycheck >= 0, after.goals.every(g => g.progress === 1)], [true, true, true]);
     same(Math.abs(after.total - total('start') * 100 / 37) < 4, true);
   }
+});
+
+// The dates of the paychecks that arrive up to a day.
+const arrivals = (b, until) => e.catchUp(b, until).periods.slice(1).map(p => p.date);
+const paid = (every, payday) => e.makeRegular(budget(), { amount: $(1800), payday, every });
+
+test('Paychecks on the 15th and 30th use the last day of February', () => {
+  same(['2027-01-01', '2027-01-14', '2027-01-15', '2027-01-29', '2027-01-30', '2027-01-31', '2027-02-27',
+    '2027-02-28', '2028-02-28', '2028-02-29', '2027-12-30'].map(e.nextHalf),
+  ['2027-01-15', '2027-01-15', '2027-01-30', '2027-01-30', '2027-02-15', '2027-02-15', '2027-02-28',
+    '2027-03-15', '2028-02-29', '2028-03-15', '2028-01-15']);
+  same(arrivals(paid('halves', '2027-01-15'), '2027-04-01'),
+    ['2027-01-15', '2027-01-30', '2027-02-15', '2027-02-28', '2027-03-15', '2027-03-30']);
+});
+
+test('Monthly paychecks keep their day, and the 31st uses the last day of short months', () => {
+  same(arrivals(paid('month', '2027-01-05'), '2027-04-04'), ['2027-01-05', '2027-02-05', '2027-03-05']);
+  same(arrivals(paid('month', '2027-01-31'), '2027-04-30'), ['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30']);
+});
+
+test('One early paycheck leaves the days after it alone', () => {
+  const early = (every, payday, date) => e.changePaycheck(paid(every, payday), { amount: $(1800), date, only: true });
+  same(arrivals(early('halves', '2027-01-30', '2027-01-29'), '2027-03-01'), ['2027-01-29', '2027-02-15', '2027-02-28']);
+  same(arrivals(early('month', '2027-01-31', '2027-01-29'), '2027-04-01'), ['2027-01-29', '2027-02-28', '2027-03-31']);
+});
+
+test('Changing every paycheck from now on moves a monthly payday, but not the 15th and 30th', () => {
+  const change = (b, date) => e.changePaycheck(b, { amount: $(2000), date, only: false });
+  const halves = e.catchUp(change(paid('halves', '2027-01-15'), '2027-01-14'), '2027-01-30');
+  same(halves.periods.slice(1).map(p => [p.date, p.amount]), [['2027-01-14', $(2000)], ['2027-01-30', $(2000)]]);
+  same(arrivals(change(paid('month', '2027-01-15'), '2027-01-20'), '2027-03-01'), ['2027-01-20', '2027-02-20']);
+  same(arrivals(change(paid('month', '2027-01-31'), '2027-01-31'), '2027-04-01'), ['2027-01-31', '2027-02-28', '2027-03-31']);
+});
+
+test('A bill is split across the 15th and 30th, and a monthly paycheck covers all of it', () => {
+  const rent = b => withBill(b, { name: 'Rent', amount: $(1400), next: '2027-02-05' });
+  const from = b => ({ ...b, bills: b.bills.map(x => ({ ...x, from: '2027-01-15' })) });
+  const halves = from(rent(paid('halves', '2027-01-15')));
+  same(['2027-01-14', '2027-01-15', '2027-01-30'].map(day => safe(halves, day)),
+    [$(500), $(500 + 1800 - 700), $(500 + 3600 - 1400)]);
+  same(safe(from(rent(paid('month', '2027-01-15'))), '2027-01-15'), $(500 + 1800 - 1400));
 });
 
 test('Pay periods never share an id, even when a payday moves back', () => {
@@ -642,7 +683,7 @@ test('Balances to fill in come before the backup, so they are in it', () => {
 
 // ---------- Nothing goes missing ----------
 
-for (const mode of ['regular', 'varying', 'switching']) test(`Every cent is accounted for across 300 made-up budgets, ${mode} income`, () => {
+for (const mode of ['regular', 'halves', 'month', 'varying', 'switching']) test(`Every cent is accounted for across 300 made-up budgets, ${mode} income`, () => {
   let seed = 7;
   const random = max => { seed = (seed * 16807) % 2147483647; return seed % max; };
   const repeats = Object.keys(e.REPEATS);
@@ -651,11 +692,13 @@ for (const mode of ['regular', 'varying', 'switching']) test(`Every cent is acco
     let b = budget({ accounts: [...saving(0, random(30000)), ...saving(0, random(9000), 'travel')] });
     let day = '2027-01-01';
     if (mode === 'varying') b = e.makeVarying(b, day);
+    if (e.PAY_EVERY.includes(mode)) b = e.makeRegular(b, { amount: random(200000), payday: '2027-01-15', every: mode });
     for (let step = 0; step < 40; step++) {
       day = addDays(day, random(6));
       b = e.catchUp(b, day);
       if (mode === 'switching' && random(8) === 0) {
-        b = b.pay.varies ? e.makeRegular(b, { amount: random(200000), payday: addDays(day, 1 + random(14)) })
+        const every = [...e.PAY_EVERY, null][random(4)];
+        b = every ? e.makeRegular(b, { amount: random(200000), payday: addDays(day, 1 + random(14)), every })
           : e.makeVarying(b, day);
       }
       const action = random(7);
