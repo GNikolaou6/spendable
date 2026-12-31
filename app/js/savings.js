@@ -15,8 +15,11 @@ const nameOf = (budget, place) => ({
   safe: 'Safe to spend', general: 'General savings', bank: 'Bank',
 }[place] ?? budget.goals.find(g => g.id === place).name);
 
-const describe = (budget, { from, to }) => (from === 'bank' || to === 'bank' ? 'Matched to your bank'
+const describe = (budget, { from, to, account }) => (from === 'bank' || to === 'bank'
+  ? `${budget.accounts.find(a => a.id === account).name} matched to your bank`
   : `${nameOf(budget, from)} to ${nameOf(budget, to)}`);
+
+const each = amount => (amount ? `${money(amount)} each paycheck` : 'Nothing from paychecks');
 
 const starts = budget => `Starts with your paycheck on ${longDate(nextPayday(budget))}.`;
 
@@ -29,20 +32,9 @@ async function save(change, text, undo = null) {
 
 const firstTime = budget => h('main', { className: 'savings' },
   h('h1', {}, 'Savings'),
-  h('p', { className: 'lead' }, 'Two answers to start. You can add goals after.'),
-  form({
-    button: 'Start saving',
-    fields: [
-      moneyField({ label: 'In your savings account now', hint: 'Enter 0 if you’re starting fresh.' }),
-      moneyField({
-        label: 'You save from each paycheck', positive: true,
-        hint: `${starts(budget)} Your number today stays the same.`,
-      }),
-    ],
-    submit: async ([opening, perPaycheck]) => {
-      if (await commit(b => ({ ...b, savings: { opening, perPaycheck } }))) toast('Savings set up');
-    },
-  }));
+  h('p', { className: 'lead' }, 'Start with one savings account. You can add more, and goals, after.'),
+  newAccountForm(budget, 'Start saving',
+    async (change, name) => { if (await commit(change)) toast(`${name} added`); }));
 
 const row = ({ href, name, note, progress = null, amount }) => {
   const parts = [
@@ -53,16 +45,14 @@ const row = ({ href, name, note, progress = null, amount }) => {
 };
 
 function goalNote({ target, progress, perPaycheck }) {
-  const each = perPaycheck ? `${money(perPaycheck)} each paycheck` : 'Nothing from paychecks';
-  if (progress === 1) return `Goal reached. ${each}`;
-  return target ? `of ${money(target)}. ${each}` : each;
+  if (progress === 1) return `Goal reached. ${each(perPaycheck)}`;
+  return target ? `of ${money(target)}. ${each(perPaycheck)}` : each(perPaycheck);
 }
 
 export function savingsScreen(budget) {
-  const { opening, perPaycheck } = budget.savings;
-  if (!opening && !perPaycheck && !budget.goals.length && !budget.moves.length) return firstTime(budget);
+  const { total, perPaycheck, accounts, goals, general, generalPerPaycheck } = savingsSummary(budget);
+  if (!accounts.length) return firstTime(budget);
 
-  const { total, goals, general, generalPerPaycheck } = savingsSummary(budget);
   const since = addDays(today(), -MOVES_SHOWN);
   const moves = moveList(budget).filter(m => m.date >= since);
   return h('main', { className: 'savings' },
@@ -71,18 +61,24 @@ export function savingsScreen(budget) {
     h('div', { className: 'buttons' },
       h('a', { className: 'button main', href: '#goal' }, 'Add goal'),
       h('a', { className: 'button', href: '#move' }, 'Move money')),
-    h('ul', {},
-      goals.map(g => row({
-        href: `#goal/${g.id}`, name: g.name, note: goalNote(g), progress: g.progress, amount: money(g.saved),
-      })),
-      row({
-        name: 'General savings', amount: money(general),
-        note: general < 0 ? 'Your goals hold more than you have saved'
-          : `Not for a goal. ${money(generalPerPaycheck)} each paycheck`,
-      })),
-    h('div', {},
-      h('a', { className: 'button plain', href: '#plan' }, 'Change the amount per paycheck'),
-      h('a', { className: 'button plain', href: '#bank' }, 'Match your bank')),
+    h('section', {},
+      h('h2', {}, 'Goals'),
+      h('ul', {},
+        goals.map(g => row({
+          href: `#goal/${g.id}`, name: g.name, note: goalNote(g), progress: g.progress, amount: money(g.saved),
+        })),
+        row({
+          name: 'General savings', amount: money(general),
+          note: general < 0 ? 'Your goals hold more than you have saved'
+            : `Not for a goal. ${money(generalPerPaycheck)} each paycheck`,
+        }))),
+    h('section', {},
+      h('h2', {}, 'Accounts'),
+      h('p', { className: 'hint' }, 'Tap an account to match it to your bank, such as after interest.'),
+      h('ul', {}, accounts.map(a => row({
+        href: `#account/${a.id}`, name: a.name, note: each(a.perPaycheck), amount: money(a.balance),
+      }))),
+      h('a', { className: 'button plain', href: '#account' }, 'Add account')),
     moves.length > 0 && h('div', { className: 'days' }, h('section', {},
       h('h2', {}, 'Moved lately'),
       h('ul', {}, moves.map(m => row({
@@ -91,37 +87,87 @@ export function savingsScreen(budget) {
       }))))));
 }
 
-// ---------- The plan and the bank ----------
+// ---------- Accounts ----------
 
-export function planScreen(budget) {
-  const { perPaycheck } = budget.savings;
-  const given = perPaycheck - savingsSummary(budget).generalPerPaycheck;
-  return h('main', { className: 'entry' },
-    titleBar('Savings per paycheck', leave),
-    form({
-      button: 'Save',
-      fields: [moneyField({
-        label: 'You save from each paycheck', value: plainMoney(perPaycheck), big: true, hint: starts(budget),
-        check: amount => amount < given && `Your goals take ${money(given)} each paycheck. Lower those first.`,
-      })],
-      submit: ([amount]) => save(
-        b => ({ ...b, savings: { ...b.savings, perPaycheck: amount } }), 'Savings plan saved'),
-    }));
+const accountName = (value, others) => textField({
+  label: 'Account name', value, placeholder: 'High-yield savings', missing: 'Enter a name',
+  check: name => others.some(a => a.name.toLowerCase() === name.toLowerCase())
+    && 'You already have an account with this name',
+});
+
+function newAccountForm(budget, button, submit) {
+  const id = crypto.randomUUID();
+  return form({
+    button,
+    fields: [
+      accountName('', savingsSummary(budget).accounts),
+      moneyField({ label: 'In this account now', hint: 'Enter 0 if it’s empty.' }),
+      moneyField({
+        label: 'You save here from each paycheck', optional: true,
+        hint: `Leave empty for nothing. ${starts(budget)} Your number today stays the same.`,
+      }),
+    ],
+    submit: ([name, opening, perPaycheck]) => submit(b => saveItem(b, 'accounts',
+      { id, name, opening, perPaycheck: perPaycheck ?? 0, removed: false }), name),
+  });
 }
 
-export function bankScreen(budget) {
-  const id = crypto.randomUUID();
+export function accountScreen(budget, id) {
+  const { accounts, perPaycheck, generalPerPaycheck } = savingsSummary(budget);
+  if (!id) {
+    return h('main', { className: 'entry' },
+      titleBar('Add account', leave),
+      newAccountForm(budget, 'Save', (change, name) => save(change, `${name} added`)));
+  }
+  const account = accounts.find(a => a.id === id);
+  if (!account) return null;
+
+  const others = accounts.filter(a => a !== account);
+  const given = perPaycheck - generalPerPaycheck;
+  const elsewhere = perPaycheck - account.perPaycheck;
+  const tooLow = amount => elsewhere + amount < given
+    && `Your goals take ${money(given)} each paycheck. Lower those first.`;
+  const change = values => b =>
+    saveItem(b, 'accounts', { ...b.accounts.find(a => a.id === id), ...values });
+  const shown = Math.max(0, account.balance);
+  const match = crypto.randomUUID();
+
   return h('main', { className: 'entry' },
-    titleBar('Match your bank', leave),
+    titleBar('Change account', leave),
     form({
       button: 'Save',
-      fields: [moneyField({
-        label: 'In your savings account now', value: plainMoney(Math.max(0, savingsSummary(budget).total)), big: true,
-        hint: 'Any difference, such as interest, goes to General savings. Safe to spend stays the same.',
-      })],
-      submit: ([total]) => save(
-        b => matchBank(b, { id, date: today(), total }), 'Savings match your bank', b => undoMove(b, id)),
-    }));
+      fields: [
+        moneyField({
+          label: 'In this account now', value: plainMoney(shown), big: true,
+          hint: 'Copy it from your bank. Any difference, such as interest, goes to General savings. Safe to spend stays the same.',
+        }),
+        moneyField({
+          label: 'You save here from each paycheck', value: plainMoney(account.perPaycheck),
+          hint: starts(budget), check: tooLow,
+        }),
+        accountName(account.name, others),
+      ],
+      submit([balance, amount, name]) {
+        const next = change({ name, perPaycheck: amount });
+        const before = change({ name: account.name, perPaycheck: account.perPaycheck });
+        return save(
+          b => (balance === shown ? next(b) : matchBank(next(b), { id: match, date: today(), account: id, balance })),
+          'Changes saved', b => undoMove(before(b), match));
+      },
+    }),
+    others.length ? h('button', {
+      type: 'button', className: 'danger',
+      onclick(event) {
+        const problem = tooLow(0);
+        if (problem) {
+          toast(problem);
+          return;
+        }
+        event.currentTarget.disabled = true;
+        save(change({ removed: true }), `${account.name} removed. Its ${money(account.balance)} no longer counts`,
+          change({ removed: false }));
+      },
+    }, 'Remove account') : h('p', { className: 'hint' }, 'This is your only account, so it can’t be removed.'));
 }
 
 // ---------- Goals ----------
@@ -129,7 +175,7 @@ export function bankScreen(budget) {
 export function goalScreen(budget, id) {
   const goal = budget.goals.find(g => g.id === id && !g.removed);
   if (id && !goal) return null;
-  const { goals, general, generalPerPaycheck } = savingsSummary(budget);
+  const { goals, general, generalPerPaycheck, perPaycheck: planned } = savingsSummary(budget);
   const free = generalPerPaycheck + (goal?.perPaycheck ?? 0);
   const spare = Math.max(0, general);
   const newId = crypto.randomUUID();
@@ -142,7 +188,7 @@ export function goalScreen(budget, id) {
     }),
     moneyField({
       label: 'From each paycheck', optional: true, value: goal ? plainMoney(goal.perPaycheck) : '',
-      hint: `${money(Math.max(0, free))} of your ${money(budget.savings.perPaycheck)} is free. ${starts(budget)}`,
+      hint: `${money(Math.max(0, free))} of your ${money(planned)} is free. ${starts(budget)}`,
       check: amount => amount > free && `Only ${money(Math.max(0, free))} is free each paycheck`,
     }),
   ];
@@ -182,22 +228,36 @@ export function goalScreen(budget, id) {
 // ---------- Moving money ----------
 
 export function moveScreen(budget, goalId) {
-  const { goals, general } = savingsSummary(budget);
+  const { goals, general, accounts } = savingsSummary(budget);
+  if (!accounts.length) return null;
   const has = { general, ...Object.fromEntries(goals.map(g => [g.id, g.saved])) };
   const places = ['safe', 'general', ...goals.map(g => g.id)].map(p => [p, nameOf(budget, p)]);
   const id = crypto.randomUUID();
+  const fromField = choiceField({ label: 'From', value: 'safe', options: places });
+  const toField = choiceField({ label: 'To', value: goalId in has ? goalId : 'general', options: places });
+  const accountField = choiceField({
+    label: 'Savings account', value: accounts[0].id, options: accounts.map(a => [a.id, a.name]),
+  });
+  // Moving between goals doesn't change what's in any account.
+  const showAccount = () => {
+    accountField.node.hidden = accounts.length < 2
+      || (fromField.input.value !== 'safe' && toField.input.value !== 'safe');
+  };
+  fromField.input.addEventListener('change', showAccount);
+  toField.input.addEventListener('change', showAccount);
+  showAccount();
+
   return h('main', { className: 'entry' },
     titleBar('Move money', leave),
     form({
       button: 'Move it',
       fields: [
         moneyField({ label: 'Amount', positive: true, big: true }),
-        choiceField({ label: 'From', value: 'safe', options: places }),
-        choiceField({ label: 'To', value: goalId in has ? goalId : 'general', options: places }),
+        fromField, toField, accountField,
       ],
       extra: [h('p', { className: 'hint' },
         'Paying for something with savings? Move the money to Safe to spend, then add the expense.')],
-      submit([amount, from, to]) {
+      submit([amount, from, to, account]) {
         if (from === to) {
           toast('Pick two different places');
           return null;
@@ -206,7 +266,12 @@ export function moveScreen(budget, goalId) {
           toast(`${nameOf(budget, from)} has only ${money(Math.max(0, has[from]))}`);
           return null;
         }
-        return save(b => moveMoney(b, { id, date: today(), amount, from, to }),
+        const { name, balance } = accounts.find(a => a.id === account);
+        if (to === 'safe' && amount > balance) {
+          toast(`${name} has only ${money(Math.max(0, balance))}`);
+          return null;
+        }
+        return save(b => moveMoney(b, { id, date: today(), amount, from, to, account }),
           `${money(amount)} moved to ${nameOf(budget, to)}`, b => undoMove(b, id));
       },
     }));

@@ -14,7 +14,8 @@ function full() {
       { id: 'old', name: 'Old', hold: 0, keep: false, removed: true },
     ],
   });
-  b = { ...b, savings: { opening: 30000, perPaycheck: 20000 } };
+  b = e.saveItem(b, 'accounts', { id: 'main', name: 'Main', opening: 30000, perPaycheck: 15000, removed: false });
+  b = e.saveItem(b, 'accounts', { id: 'travel', name: 'Travel', opening: 0, perPaycheck: 5000, removed: false });
   b = e.saveItem(b, 'goals', { id: 'trip', name: 'Trip', target: 100000, start: 5000, perPaycheck: 5000 });
   b = e.saveItem(b, 'bills', e.newBill(b, { id: 'rent', name: 'Rent', amount: 140000, repeat: 'month', next: '2027-01-31' }));
   b = e.saveItem(b, 'bills', e.newBill(b, { id: 'fee', name: 'Fee', amount: 1000, repeat: 'once', next: '2027-01-05' }));
@@ -23,13 +24,26 @@ function full() {
   b = e.saveItem(b, 'purchases', { id: 'p2', date: '2027-01-02', amount: 999, category: 'old' });
   b = e.saveItem(b, 'extras', { id: 'x1', date: '2027-01-03', amount: 6000 });
   b = e.catchUp(b, DAY);
-  b = e.moveMoney(b, { id: 'm1', date: DAY, amount: 4000, from: 'safe', to: 'trip' });
-  b = e.matchBank(b, { id: 'm2', date: DAY, total: 90000 });
+  b = e.moveMoney(b, { id: 'm1', date: DAY, amount: 4000, from: 'safe', to: 'trip', account: 'travel' });
+  b = e.moveMoney(b, { id: 'm3', date: DAY, amount: 500, from: 'trip', to: 'general' });
+  b = e.matchBank(b, { id: 'm2', date: DAY, account: 'main', balance: 80000 });
   return e.changePaycheck(b, { amount: 170000, date: '2027-02-04', only: true });
 }
 
 const text = change => {
   const file = JSON.parse(makeBackup(full(), DAY));
+  change?.(file);
+  return JSON.stringify(file);
+};
+// The same kind of file from the first version, which had one savings total.
+const oldText = change => {
+  const { accounts, ...budget } = full();
+  const file = { app: 'spendable', version: 1, saved: DAY, budget: {
+    ...budget,
+    savings: { opening: 30000, perPaycheck: 20000 },
+    periods: budget.periods.map(p => ({ ...p, saving: p.id === 'start' ? 0 : 20000 })),
+    moves: budget.moves.map(({ account, ...move }) => move),
+  } };
   change?.(file);
   return JSON.stringify(file);
 };
@@ -44,21 +58,32 @@ test('Other files and cut-off backups are refused', () => {
   for (const bad of ['', 'hello', '[]', 'null', '{}', '{"app":"other"}', whole.slice(0, -1), whole.slice(0, 200)]) {
     same('problem' in readBackup(bad), true);
   }
-  same(readBackup(text(f => { f.version = 2; })).problem.includes('newer'), true);
+  same(readBackup(text(f => { f.version = 3; })).problem.includes('newer'), true);
 });
 
 test('A backup whose parts do not agree is refused', () => {
   same(refused(), false);
   same(refused(f => { f.budget.purchases[0].category = 'gone'; }), true);
   same(refused(f => { f.budget.moves[0].goal = 'gone'; }), true);
+  same(refused(f => { f.budget.moves[0].account = 'gone'; }), true);
+  same(refused(f => { f.budget.moves[0].account = null; }), true);
+  same(refused(f => { f.budget.periods[1].saving = { gone: 1 }; }), true);
   same(refused(f => { f.budget.periods = []; }), true);
   same(refused(f => { f.budget.periods.reverse(); }), true);
   same(refused(f => { f.budget.categories.forEach(c => { c.removed = true; }); }), true);
   same(refused(f => { f.budget.bills.push(f.budget.bills[0]); }), true);
 });
 
+test('A backup from before accounts restores with the same totals', () => {
+  const { budget: old } = readBackup(oldText());
+  const [then, now] = [old, full()].map(b => e.savingsSummary(b));
+  same([then.total, then.general, then.goals[0].saved], [now.total, now.general, now.goals[0].saved]);
+  same(e.summary(old, DAY).safe, e.summary(full(), DAY).safe);
+  same(old.accounts.length, 1);
+});
+
 // Changes every single value in the file, one at a time, to something wrong.
-test('Any one damaged value is refused, or the app still works with it', () => {
+for (const [kind, make] of [['', text], [' from before accounts', oldText]]) test(`Any one damaged value in a backup${kind} is refused, or the app still works with it`, () => {
   const places = [];
   const walk = (node, path) => {
     for (const key of Object.keys(node)) {
@@ -66,11 +91,11 @@ test('Any one damaged value is refused, or the app still works with it', () => {
       if (node[key] && typeof node[key] === 'object') walk(node[key], [...path, key]);
     }
   };
-  walk(JSON.parse(text()), []);
+  walk(JSON.parse(make()), []);
   let count = 0;
   for (const path of places) {
     for (const bad of [undefined, null, 'x', '', -1, 1.5, 1e300, true, {}, [], '2027-02-30', '1000-01-01']) {
-      const read = readBackup(text(file => {
+      const read = readBackup(make(file => {
         const parent = path.slice(0, -1).reduce((node, key) => node[key], file);
         parent[path.at(-1)] = bad;
       }));
@@ -82,6 +107,7 @@ test('Any one damaged value is refused, or the app still works with it', () => {
       const s = e.summary(b, DAY);
       const saved = e.savingsSummary(b);
       const numbers = [s.safe, s.perDay, s.spent, e.setAside(b), saved.total, saved.general,
+        ...saved.accounts.map(a => a.balance),
         ...saved.goals.map(g => g.saved), ...s.held.map(x => x.left), ...e.moveList(b).map(m => m.amount)];
       if (!numbers.every(Number.isSafeInteger)) {
         throw new Error(`${path.join('.')} = ${JSON.stringify(bad)} was accepted and gives ${numbers}`);

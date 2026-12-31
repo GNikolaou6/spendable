@@ -16,6 +16,7 @@ const budget = (changes = {}) => ({
   }),
   ...changes,
 });
+const saving = (opening, perPaycheck, id = 'main') => [{ id, name: id, opening, perPaycheck, removed: false }];
 const withBill = (b, bill) => ({ ...b, bills: [...b.bills, e.newBill(b, { id: bill.name, repeat: 'month', ...bill })] });
 const spend = (b, date, amount, category = 'fun') =>
   ({ ...b, purchases: [...b.purchases, { id: `p${b.purchases.length}`, date, amount: $(amount), category }] });
@@ -45,7 +46,7 @@ test('A bill due on the 31st uses the last day of short months, then returns', (
 // ---------- The number ----------
 
 test('The example in the money rules comes out at $800', () => {
-  let b = budget({ savings: { opening: 0, perPaycheck: $(200) } });
+  let b = budget({ accounts: saving(0, $(200)) });
   b = { ...b, periods: [{ ...b.periods[0], amount: $(40) }] };
   b = hold(e.catchUp(b, '2027-01-08'), 'health', 80);
   b = withBill(b, { name: 'Rent', amount: $(1400), next: '2027-02-05' });
@@ -59,7 +60,7 @@ test('The example in the money rules comes out at $800', () => {
 });
 
 test('A new budget starts with the money in hand, and savings wait for the next paycheck', () => {
-  const b = budget({ savings: { opening: 0, perPaycheck: $(200) } });
+  const b = budget({ accounts: saving(0, $(200)) });
   same(safe(b, '2027-01-01'), $(500));
   same(safe(b, '2027-01-08'), $(500 + 1800 - 200));
 });
@@ -320,7 +321,7 @@ test('Holding money after spending covers what was already spent this pay period
 
 test('Savings are divided between goals and the rest is general', () => {
   const b = budget({
-    savings: { opening: $(1000), perPaycheck: $(200) },
+    accounts: saving($(1000), $(200)),
     goals: [{ id: 'trip', name: 'Trip', target: $(1000), start: $(300), perPaycheck: $(80) }],
   });
   const s = e.savingsSummary(e.catchUp(b, '2027-01-22'));
@@ -330,7 +331,7 @@ test('Savings are divided between goals and the rest is general', () => {
 
 test('Removing a goal moves its money to general savings', () => {
   const b = e.catchUp(budget({
-    savings: { opening: $(300), perPaycheck: $(100) },
+    accounts: saving($(300), $(100)),
     goals: [{ id: 'trip', name: 'Trip', target: null, start: $(300), perPaycheck: $(100) }],
   }), '2027-01-08');
   const s = e.savingsSummary({ ...b, goals: [{ ...b.goals[0], removed: true }] });
@@ -338,7 +339,7 @@ test('Removing a goal moves its money to general savings', () => {
 });
 
 const withGoals = () => budget({
-  savings: { opening: $(300), perPaycheck: 0 },
+  accounts: saving($(300), 0),
   goals: ['trip', 'car'].map(id => ({ id, name: id, target: null, start: $(100), perPaycheck: 0 })),
 });
 const places = b => {
@@ -346,7 +347,7 @@ const places = b => {
   return [safe(b, '2027-01-02'), total, general, ...goals.map(g => g.saved)];
 };
 const move = (b, from, to, id = 'm') =>
-  e.moveMoney(b, { id, date: '2027-01-02', amount: $(40), from, to });
+  e.moveMoney(b, { id, date: '2027-01-02', amount: $(40), from, to, account: 'main' });
 
 test('Money moves between safe to spend, general savings and goals', () => {
   const b = withGoals();
@@ -371,7 +372,7 @@ test('A repeated move counts once, and taking it back restores everything', () =
 
 test('Matching the bank changes general savings only', () => {
   const b = withGoals();
-  const match = (x, total) => e.matchBank(x, { id: 'k', date: '2027-01-02', total });
+  const match = (x, balance) => e.matchBank(x, { id: 'k', date: '2027-01-02', account: 'main', balance });
   same(places(match(b, $(304.12))), [500, 304.12, 104.12, 100, 100].map($));
   same(places(match(b, $(150))), [500, 150, -50, 100, 100].map($));
   same(match(b, $(300)) === b, true);
@@ -383,13 +384,81 @@ test('Matching the bank changes general savings only', () => {
 
 test('Moving money to savings lowers safe to spend, but interest does not', () => {
   const b = budget({
+    accounts: saving(0, 0),
     moves: [
-      { id: 'a', date: '2027-01-02', amount: $(50), goal: null },
-      { id: 'b', date: '2027-01-03', amount: $(4), goal: null, outside: true },
+      { id: 'a', date: '2027-01-02', amount: $(50), goal: null, account: 'main' },
+      { id: 'b', date: '2027-01-03', amount: $(4), goal: null, account: 'main', outside: true },
     ],
   });
   same(safe(b, '2027-01-03'), $(450));
   same(e.savingsSummary(b).total, $(54));
+});
+
+const twoAccounts = () => budget({
+  accounts: [...saving($(1000), $(150), 'main'), ...saving($(200), $(50), 'travel')],
+  goals: [{ id: 'trip', name: 'Trip', target: null, start: $(1100), perPaycheck: $(180) }],
+});
+const balances = b => e.savingsSummary(b).accounts.map(a => a.balance);
+
+test('Each account gets its own amount, and goals share all of them', () => {
+  const b = e.catchUp(twoAccounts(), '2027-01-22');
+  const s = e.savingsSummary(b);
+  same([balances(b), s.total, s.perPaycheck], [[$(1300), $(300)], $(1600), $(200)]);
+  same([s.goals[0].saved, s.general, s.generalPerPaycheck], [1460, 140, 20].map($));
+  same(safe(b, '2027-01-22'), $(500 + 3600 - 400));
+});
+
+test('Matching one account to the bank leaves the others alone', () => {
+  const b = twoAccounts();
+  const matched = e.matchBank(b, { id: 'k', date: '2027-01-02', account: 'travel', balance: $(203.5) });
+  same(balances(matched), [$(1000), $(203.5)]);
+  same([safe(matched, '2027-01-02'), e.savingsSummary(matched).general], [$(500), $(103.5)]);
+  same(e.moveList(matched)[0].account, 'travel');
+  same(e.matchBank(b, { id: 'k', date: '2027-01-02', account: 'gone', balance: 1 }) === b, true);
+});
+
+test('Money goes into and out of the account that was picked', () => {
+  const b = twoAccounts();
+  const go = (from, to) => e.moveMoney(b, { id: 'm', date: '2027-01-02', amount: $(40), from, to, account: 'travel' });
+  same(balances(go('safe', 'trip')), [$(1000), $(240)]);
+  same(balances(go('trip', 'safe')), [$(1000), $(160)]);
+  same(balances(go('trip', 'general')), [$(1000), $(200)]);
+});
+
+test('Removing an account stops counting its money and leaves the past alone', () => {
+  const b = e.catchUp(twoAccounts(), '2027-01-08');
+  const gone = e.saveItem(b, 'accounts', { ...b.accounts[1], removed: true });
+  same([balances(gone), e.savingsSummary(gone).perPaycheck], [[$(1150)], $(150)]);
+  same(safe(gone, '2027-01-08'), safe(b, '2027-01-08'));
+  same(safe(gone, '2027-01-22') - safe(b, '2027-01-22'), $(50));
+});
+
+test('A budget from before accounts keeps every number', () => {
+  const { accounts, ...rest } = budget();
+  const old = {
+    ...rest,
+    savings: { opening: $(1000), perPaycheck: $(200) },
+    periods: [
+      { id: 'start', date: '2027-01-01', amount: $(500), saving: 0, split: {}, holds: null },
+      { id: 'pay-2027-01-08', date: '2027-01-08', amount: $(1800), saving: $(200), split: { trip: $(80) }, holds: null },
+    ],
+    pay: { ...rest.pay, slot: '2027-01-22' },
+    goals: [{ id: 'trip', name: 'Trip', target: null, start: $(300), perPaycheck: $(80) }],
+    moves: [
+      { id: 'a-in', move: 'a', date: '2027-01-09', amount: $(40), goal: 'trip', outside: false },
+      { id: 'b-out', move: 'b', date: '2027-01-09', amount: $(-10), goal: 'trip', outside: true },
+      { id: 'b-in', move: 'b', date: '2027-01-09', amount: $(10), goal: null, outside: true },
+      { id: 'c', move: 'c', date: '2027-01-09', amount: $(5), goal: null, outside: true },
+    ],
+  };
+  const b = e.upgrade(old);
+  const s = e.savingsSummary(b);
+  same([s.total, s.goals[0].saved, s.general, balances(b)[0]], [1245, 410, 835, 1245].map($));
+  same([safe(b, '2027-01-09'), safe(b, '2027-01-22')], [$(2060), $(3660)]);
+  same(e.upgrade(b) === b, true);
+  const unused = { ...rest, savings: { opening: 0, perPaycheck: 0 }, periods: [{ ...rest.periods[0], saving: 0 }] };
+  same(e.upgrade(unused), budget());
+  same(e.upgrade(null), null);
 });
 
 // ---------- Nothing goes missing ----------
@@ -400,7 +469,7 @@ test('Every cent is accounted for across 300 made-up budgets', () => {
   const repeats = Object.keys(e.REPEATS);
 
   for (let run = 0; run < 300; run++) {
-    let b = budget({ savings: { opening: 0, perPaycheck: random(30000) } });
+    let b = budget({ accounts: [...saving(0, random(30000)), ...saving(0, random(9000), 'travel')] });
     let day = '2027-01-01';
     for (let step = 0; step < 40; step++) {
       day = addDays(day, random(6));
@@ -422,15 +491,18 @@ test('Every cent is accounted for across 300 made-up budgets', () => {
       if (action === 4) b = { ...b, extras: [...b.extras, { id: `x${step}`, date: day, amount: random(20000) }] };
       if (action === 5) {
         const [from, to] = [0, 0].map(() => ['safe', 'general', 'trip'][random(3)]);
-        b = e.moveMoney(b, { id: `m${step}`, date: day, amount: 1 + random(9000), from, to });
+        b = e.moveMoney(b, { id: `m${step}`, date: day, amount: 1 + random(9000), from, to,
+          account: ['main', 'travel'][random(2)] });
       }
 
       const total = (list, pick = x => x.amount) => list.reduce((t, x) => t + pick(x), 0);
       const s = e.summary(b, day);
       const inBank = total(b.periods) + total(b.extras) - total(b.purchases) - total(b.payments)
-        - total(b.periods, p => p.saving) - total(b.moves);
+        - total(b.periods, p => total(Object.values(p.saving), x => x)) - total(b.moves);
       const planned = s.safe + e.setAside(b) + total(s.held, h => h.left);
       if (planned !== inBank) throw new Error(`Run ${run}, step ${step}: ${planned} is not ${inBank}`);
+      const saved = total(b.periods, p => total(Object.values(p.saving), x => x)) + total(b.moves);
+      if (e.savingsSummary(b).total !== saved) throw new Error(`Run ${run}, step ${step}: savings are not ${saved}`);
     }
   }
 });

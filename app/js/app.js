@@ -8,7 +8,7 @@ import { homeScreen } from './home.js';
 import { keepOffline } from './offline.js';
 import { onMove, route } from './route.js';
 import {
-  bankScreen, goalScreen, movedScreen, moveScreen, planScreen, savingsScreen,
+  accountScreen, goalScreen, movedScreen, moveScreen, savingsScreen,
 } from './savings.js';
 import { settingsScreen } from './settings.js';
 import { setupScreen } from './setup.js';
@@ -27,10 +27,9 @@ const SCREENS = {
   pay: { draw: payScreen, typing: true, back: 'bills' },
   payment: { draw: paymentScreen, typing: true, back: 'bills' },
   savings: { draw: savingsScreen, tab: 'savings' },
-  plan: { draw: planScreen, typing: true },
-  bank: { draw: bankScreen, typing: true },
+  account: { draw: accountScreen, typing: true, back: 'savings' },
   goal: { draw: goalScreen, typing: true, back: 'savings' },
-  move: { draw: moveScreen, typing: true },
+  move: { draw: moveScreen, typing: true, back: 'savings' },
   moved: { draw: movedScreen, typing: true, back: 'savings' },
   settings: { draw: settingsScreen, tab: 'settings' },
   categories: { draw: categoriesScreen, tab: 'settings' },
